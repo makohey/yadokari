@@ -198,6 +198,7 @@
   .dup .ctrl button{font-size:13px;padding:6px 10px}
   .calOpt{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:#fff;font-size:14px}
   .calBtn{background:none;border:0;padding:2px 6px;font-size:15px;float:right}
+  #pOut .calDone{opacity:.5;filter:grayscale(1);background:#f1ede8}
   .calMark{font-size:11px;color:var(--muted);padding-left:1em}
   .row.sent>div{opacity:.55}
   /* 薄くした中身がボタンの上に重ならないように、ボタンを前に出す */
@@ -457,7 +458,7 @@
     <div id="sOut"></div>
   </div>
 </div>
-<script src="./plan-core.js?v=20261124a"></script>
+<script src="./plan-core.js?v=20261129a"></script>
 <script>
 (() => {
 "use strict";
@@ -1173,7 +1174,7 @@ function loadMod(id) {
   modLoading[id] = true;
   const s = document.createElement("script"); s.src = `./mod-${id}.js?v=${APP_VER_MODS}`; s.onload = () => renderMods(); s.onerror = () => { modLoading[id] = false; }; document.head.appendChild(s);
 }
-const APP_VER_MODS = "20261124a";
+const APP_VER_MODS = "20261129a";
 function renderMods() {
   const on = getMods(), area = $("modsArea"); $("modsCard").hidden = !on.length;
   for (const id of on) {
@@ -1378,6 +1379,8 @@ document.addEventListener("click", e => {
     if (it.calAt && it.calSig === calSig(it) && !confirm("この予定は、もうカレンダーに出しています。もう一度出しますか？（二重になるか、上書きされるかの実験にもなります）")) return;
     e.preventDefault(); e.stopPropagation();
     sendIcs(it).then(ok => { if (!ok) return; const all = load(), x = all.find(y => y.id === it.id); if (x) { x.calAt = Date.now(); x.calSig = calSig(x); save(all); }
+      /* 読み取りの返事に出ている「📅 カレンダーへ」も、出したら灰色にする（もう一度押せば、確かめてから出し直せる） */
+      document.querySelectorAll(`#pOut [data-cal="${CSS.escape(it.id)}"]`).forEach(b => { b.classList.add("calDone"); b.textContent = "✓ カレンダーに出した"; });
       /* 「追加」の画面が出ている間は描き直さない。戻ってきた時（または数秒後）に並べ直す */
       let done = false; const later = () => { if (done) return; done = true; render(); };
       addEventListener("focus", later, { once: true }); document.addEventListener("visibilitychange", () => { if (!document.hidden) later(); }, { once: true }); setTimeout(later, 4000); });
@@ -1464,7 +1467,7 @@ render();
 <!-- 新しい版の知らせ（版を上げるときは version.json とこの APP_VER を同じにする） -->
 <script>
 (() => {
-  const APP_VER = "20261124a";
+  const APP_VER = "20261129a";
   let shown = false;
   const check = () => {
     if (shown || !navigator.onLine) return;
