@@ -458,7 +458,7 @@
     <div id="sOut"></div>
   </div>
 </div>
-<script src="./plan-core.js?v=20261129a"></script>
+<script src="./plan-core.js?v=20261129b"></script>
 <script>
 (() => {
 "use strict";
@@ -981,6 +981,10 @@ let pickLine = null;
 /* 🗓️：自分たちの小さなカレンダー（表示と同じ月曜はじまり）。iPhone の日付の画面は日曜はじまりで、こちらからは変えられないため */
 const pickDone = { date: "", time: "" };
 let lastPick = null, popYM = null, popPre = "";
+/* 月のポップアップは、日を選んでもすぐには閉じない。さわらない時間が POP_HOLD 秒つづいたら閉じる（書いている間はのびる） */
+const POP_HOLD = 30; let popTimer = null;
+function popKeep() { clearTimeout(popTimer); const p = $("datePop"); if (!p || p.hidden) return; popTimer = setTimeout(() => { p.hidden = true; }, POP_HOLD * 1000); }
+function popClose() { clearTimeout(popTimer); $("datePop").hidden = true; }
 function pickPreset() {
   const ta = $("pIn"), s = ta.value, pos = ta.selectionStart ?? s.length, ls = s.lastIndexOf("\n", pos - 1) + 1, le = s.indexOf("\n", pos) < 0 ? s.length : s.indexOf("\n", pos);
   pickLine = pos; let r = null; try { r = readDate(s.slice(ls, le)); } catch (_) {}
@@ -1012,17 +1016,19 @@ function datePopRender() {
     cells += `<button type="button" class="dd${h ? " hol" : wd === 0 ? " sun" : wd === 6 ? " sat" : ""}${ds === t0 ? " today" : ""}${ds === popPre ? " pre" : ""}" data-pick="${ds}"${h ? ` title="${esc(h)}"` : ""}>${dd}</button>`;
   }
   $("datePop").innerHTML = `<div class="dh"><button type="button" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m}月</b><button type="button" data-pm="1" aria-label="次の月">›</button></div><div class="dg">${cells}</div>`
-    + `<div class="dh" style="margin:6px 0 0"><button type="button" data-pick="${t0}">今日<span class="en">Today</span></button><button type="button" data-pclose>✕ 閉じる<span class="en">Close</span></button></div>`;
+    + `<div class="dh" style="margin:6px 0 0"><button type="button" data-pick="${t0}">今日<span class="en">Today</span></button><button type="button" data-pclose>✕ 閉じる<span class="en">Close</span></button></div><div class="note" style="margin:4px 0 0;font-size:11px;text-align:center">${lastPick ? `入れた日：${+lastPick.slice(5, 7)}/${+lastPick.slice(8, 10)}　` : ""}続けて選べます。${POP_HOLD}秒さわらなければ閉じます</div>`;
 }
 $("dateBtn").addEventListener("click", () => {
-  const p = $("datePop"); if (!p.hidden) { p.hidden = true; return; }
+  const p = $("datePop"); if (!p.hidden) { popClose(); return; }
   popPre = pickPreset(); popYM = { y: +popPre.slice(0, 4), m: +popPre.slice(5, 7) };
-  datePopRender(); p.hidden = false;
+  datePopRender(); p.hidden = false; popKeep();
 });
+$("pIn").addEventListener("input", popKeep);
 $("datePop").addEventListener("click", e => {
-  const pk = e.target.closest("[data-pick]"); if (pk) { insertDate(pk.dataset.pick); $("datePop").hidden = true; return; }
-  const pm = e.target.closest("[data-pm]"); if (pm) { popYM.m += +pm.dataset.pm; if (popYM.m < 1) { popYM.m = 12; popYM.y--; } if (popYM.m > 12) { popYM.m = 1; popYM.y++; } datePopRender(); return; }
-  if (e.target.closest("[data-pclose]")) $("datePop").hidden = true;
+  const pk = e.target.closest("[data-pick]"); if (pk) { insertDate(pk.dataset.pick); popPre = pk.dataset.pick; datePopRender(); popKeep(); return; }
+  const pm = e.target.closest("[data-pm]"); if (pm) { popYM.m += +pm.dataset.pm; if (popYM.m < 1) { popYM.m = 12; popYM.y--; } if (popYM.m > 12) { popYM.m = 1; popYM.y++; } datePopRender(); popKeep(); return; }
+  if (e.target.closest("[data-pclose]")) { popClose(); return; }
+  popKeep();
 });
 /* 🕘：選んだ時刻を、書いている行の日付の後ろ（なければ行の頭）に「9:30 」と入れる。もう時刻があれば置きかえる */
 const TIME_RE = /\s*(\d{1,2}:\d{2}|\d{1,2}\s*時\s*(半|\d{1,2}\s*分)?)\s*/;
@@ -1174,7 +1180,7 @@ function loadMod(id) {
   modLoading[id] = true;
   const s = document.createElement("script"); s.src = `./mod-${id}.js?v=${APP_VER_MODS}`; s.onload = () => renderMods(); s.onerror = () => { modLoading[id] = false; }; document.head.appendChild(s);
 }
-const APP_VER_MODS = "20261129a";
+const APP_VER_MODS = "20261129b";
 function renderMods() {
   const on = getMods(), area = $("modsArea"); $("modsCard").hidden = !on.length;
   for (const id of on) {
@@ -1467,7 +1473,7 @@ render();
 <!-- 新しい版の知らせ（版を上げるときは version.json とこの APP_VER を同じにする） -->
 <script>
 (() => {
-  const APP_VER = "20261129a";
+  const APP_VER = "20261129b";
   let shown = false;
   const check = () => {
     if (shown || !navigator.onLine) return;
