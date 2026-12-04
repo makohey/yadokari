@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>計算工房（ヤドカリ）</title>
+<!-- 計算工房：ヤドカリの別ページ。計算をえらんで答えを出し、コピーして手帳へ戻る。
+     外にはつながない。全部この端末の中で計算する（式を文字のまま実行する eval は使わない） -->
+<style>
+  :root{ --bg:#f7f0e8; --panel:#fffaf3; --ink:#3a2c24; --muted:#8b786b; --line:#eadccc; --brass:#b5853a; --brass-soft:#fff3dc; --ok:#2e7d5b; --sel:#2f7f8f; --sun:#c0504d; --sat:#3d6fb0;
+    --mono:ui-monospace,Menlo,monospace; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.7;-webkit-text-size-adjust:100%;
+    padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 40px max(14px,env(safe-area-inset-left))}
+  .wrap{max-width:720px;margin:0 auto}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .back{font-size:14px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:#fffaf5;border-radius:999px;padding:6px 14px;white-space:nowrap;cursor:pointer;font-family:inherit}
+  h1{font-size:22px;margin:0;letter-spacing:.04em}h1 span{color:var(--sel)}
+  .en{font-size:.62em;font-weight:500;color:var(--muted);margin-left:5px}
+  .lead{font-size:13.5px;color:var(--muted);margin:4px 0 0}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 14px;margin:10px 0;box-shadow:0 6px 18px rgba(72,45,28,.06)}
+  .label{font-size:12.5px;font-weight:700;color:var(--muted);margin:0 0 6px}
+  .chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+  .chip{font:inherit;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:6px 10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;min-width:0}
+  .chip b{font-size:14px}.chip small{font-size:10.5px;color:var(--muted);line-height:1.4}
+  .chip[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel);background:#eef7f8}.chip[aria-pressed="true"] b{color:var(--sel)}
+  .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:999px;padding:3px;gap:3px;background:#fff}
+  .seg button{font:inherit;font-weight:700;font-size:13.5px;border:0;background:transparent;color:var(--muted);padding:4px 12px;border-radius:999px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .field{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .field label{font-weight:700;font-size:13px}
+  .hint{font-size:12px;color:var(--muted)}
+  input,select{font-family:inherit;font-size:16px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 10px;width:100%;min-width:0}
+  input[type=checkbox]{width:auto}
+  .chk{display:flex;align-items:center;gap:6px;font-size:13.5px;margin-top:8px}
+  .out{font-family:var(--mono);background:#fff;border:1.5px dashed var(--sel);border-radius:12px;padding:10px 12px;min-height:56px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:18px;font-weight:700;margin-top:10px}
+  .out small{display:block;font-family:inherit;font-weight:400;font-size:13px;color:var(--muted)}
+  .out.err{color:#a3461f;font-family:inherit;font-weight:400;font-size:14px}
+  .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+  .btn{font:inherit;font-weight:700;font-size:14px;border:1px solid var(--line);color:var(--ink);background:#fff;border-radius:999px;padding:6px 14px;cursor:pointer}
+  .btn.main{background:#dff1f2;border-color:#9fd0d6}
+  .toast{font-size:12.5px;color:var(--ok)}
+  /* 電卓 */
+  .disp{font-family:var(--mono);font-size:22px;text-align:right;padding:8px 12px}
+  .disp-res{font-family:var(--mono);text-align:right;font-size:34px;font-weight:700;margin:4px 2px 0;overflow-wrap:anywhere;line-height:1.3}
+  .disp-res.err{font-size:15px;color:#a3461f;font-family:inherit;font-weight:400}
+  .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+  .keys button{font:inherit;font-size:22px;font-weight:600;padding:10px 0;border-radius:14px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;touch-action:manipulation}
+  .keys button.op{background:#eef7f8;color:var(--sel)}.keys button.eq{background:var(--sel);color:#fff;border-color:var(--sel)}.keys button.fn{background:#f4ece2}
+  .hist{margin-top:8px;font-family:var(--mono);font-size:13.5px;color:var(--muted)}
+  .hist button{display:block;width:100%;text-align:right;font:inherit;background:none;border:0;border-top:1px dotted var(--line);padding:3px 2px;color:var(--muted);cursor:pointer}
+  /* 素因数分解 */
+  .factors{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:12px 0 4px}
+  .factor{background:#dceef1;color:#1f5f6b;border-radius:14px;padding:8px 14px;font-size:24px;font-weight:700;font-family:var(--mono)}
+  .times{color:var(--muted);font-size:20px}
+  .note{font-size:12.5px;color:var(--muted)}
+  .sun{color:var(--sun)}.sat{color:var(--sat)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>計算<span>工房</span><span class="en">Calc</span></h1>
+    <button type="button" class="back" id="goBack">← 手帳へ戻る</button>
+  </div>
+  <p class="lead">計算をえらんで、答えを出して、コピーして手帳へ戻ります。予定を立てるときの「何日後？」「何時間？」もここで。計算はこの端末の中だけで、入れた数字はどこにもしまいません。</p>
+
+  <section>
+    <p class="label">計算をえらぶ</p>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <!-- 電卓 -->
+  <section data-tool="calc">
+    <input id="cExpr" class="disp" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="式">
+    <div class="disp-res" id="cRes">0</div>
+    <div class="keys" id="keys"></div>
+    <div class="hist" id="cHist"></div>
+  </section>
+
+  <!-- 日付 -->
+  <section data-tool="date" hidden>
+    <div class="seg" id="dMode"><button type="button" data-m="after" aria-pressed="true">何日後・前</button><button type="button" data-m="between" aria-pressed="false">2つの日の間</button></div>
+    <div id="dAfter">
+      <div class="grid2">
+        <div class="field"><label for="dBase">基準の日</label><input type="date" id="dBase"></div>
+        <div class="field"><label for="dN">いくつ</label><input type="number" id="dN" value="7" inputmode="numeric"></div>
+        <div class="field"><label for="dUnit">単位</label><select id="dUnit"><option value="d">日</option><option value="w">週</option><option value="m">か月</option><option value="bd">平日（土日祝をとばす）</option></select></div>
+        <div class="field"><label for="dDir">向き</label><select id="dDir"><option value="1">後</option><option value="-1">前</option></select></div>
+      </div>
+    </div>
+    <div id="dBetween" hidden>
+      <div class="grid2">
+        <div class="field"><label for="dFrom">はじめの日</label><input type="date" id="dFrom"></div>
+        <div class="field"><label for="dTo">おわりの日</label><input type="date" id="dTo"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="dIncl">はじめの日も1日と数える（「〜日間」のとき）</label>
+    </div>
+  </section>
+
+  <!-- 時間 -->
+  <section data-tool="time" hidden>
+    <div class="seg" id="tMode"><button type="button" data-m="span" aria-pressed="true">何時間？（勤務など）</button><button type="button" data-m="add" aria-pressed="false">何分後・前</button></div>
+    <div id="tSpan">
+      <div class="grid2">
+        <div class="field"><label for="tS">はじまり</label><input type="time" id="tS" value="10:00"></div>
+        <div class="field"><label for="tE">おわり</label><input type="time" id="tE" value="19:00"></div>
+        <div class="field"><label for="tB">休けい（分）</label><input type="number" id="tB" value="60" inputmode="numeric"></div>
+      </div>
+      <p class="hint">おわりがはじまりより早いときは、日をまたいだ（夜勤）として計算します。</p>
+    </div>
+    <div id="tAdd" hidden>
+      <div class="grid2">
+        <div class="field"><label for="tA">時刻</label><input type="time" id="tA" value="09:30"></div>
+        <div class="field"><label for="tM">分（マイナスで前）</label><input type="number" id="tM" value="90" inputmode="numeric"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 税・割引 -->
+  <section data-tool="pct" hidden>
+    <div class="seg" id="pMode"><button type="button" data-m="tax" aria-pressed="true">税込・税抜</button><button type="button" data-m="off" aria-pressed="false">割引</button><button type="button" data-m="ratio" aria-pressed="false">何％？</button></div>
+    <div id="pTax">
+      <div class="grid2">
+        <div class="field"><label for="pP">金額（円）</label><input type="number" id="pP" value="1000" inputmode="decimal"></div>
+        <div class="field"><label for="pR">税率</label><select id="pR"><option value="10">10%</option><option value="8">8%（食べもの）</option></select></div>
+      </div>
+      <p class="hint">1円未満は切り捨て。</p>
+    </div>
+    <div id="pOff" hidden>
+      <div class="grid2">
+        <div class="field"><label for="oP">もとの金額（円）</label><input type="number" id="oP" value="3980" inputmode="decimal"></div>
+        <div class="field"><label for="oR">何％引き</label><input type="number" id="oR" value="20" inputmode="decimal"></div>
+      </div>
+    </div>
+    <div id="pRatio" hidden>
+      <div class="grid2">
+        <div class="field"><label for="rA">A</label><input type="number" id="rA" value="45" inputmode="decimal"></div>
+        <div class="field"><label for="rB">B（全体）</label><input type="number" id="rB" value="60" inputmode="decimal"></div>
+      </div>
+      <p class="hint">「A は B の何％？」と「B から A へ何％ふえた・へった？」を出します。</p>
+    </div>
+  </section>
+
+  <!-- 割り勘 -->
+  <section data-tool="split" hidden>
+    <div class="grid2">
+      <div class="field"><label for="sT">合計（円）</label><input type="number" id="sT" value="12800" inputmode="numeric"></div>
+      <div class="field"><label for="sN">人数</label><input type="number" id="sN" value="3" inputmode="numeric"></div>
+      <div class="field"><label for="sU">まるめ</label><select id="sU"><option value="1">1円</option><option value="10">10円</option><option value="100" selected>100円</option><option value="500">500円</option><option value="1000">1000円</option></select></div>
+    </div>
+  </section>
+
+  <!-- 和暦・年齢 -->
+  <section data-tool="wareki" hidden>
+    <div class="seg" id="wMode"><button type="button" data-m="w" aria-pressed="true">西暦 → 和暦</button><button type="button" data-m="s" aria-pressed="false">和暦 → 西暦</button><button type="button" data-m="age" aria-pressed="false">年齢</button></div>
+    <div id="wW"><div class="grid2"><div class="field"><label for="wY">西暦（年）</label><input type="number" id="wY" inputmode="numeric"></div></div></div>
+    <div id="wS" hidden><div class="grid2">
+      <div class="field"><label for="wE">元号</label><select id="wE"></select></div>
+      <div class="field"><label for="wN">年（元年は1）</label><input type="number" id="wN" value="1" inputmode="numeric"></div>
+    </div></div>
+    <div id="wA" hidden><div class="grid2">
+      <div class="field"><label for="aB">生まれた日</label><input type="date" id="aB" value="1990-04-01"></div>
+      <div class="field"><label for="aT">この日の時点</label><input type="date" id="aT"></div>
+    </div></div>
+  </section>
+
+  <!-- 素因数分解 -->
+  <section data-tool="prime" hidden>
+    <div class="grid2" style="grid-template-columns:1fr auto auto;align-items:end">
+      <div class="field"><label for="fN">分ける数（2以上）</label><input type="number" id="fN" value="142" inputmode="numeric"></div>
+      <button type="button" class="btn" id="fMinus">−1</button><button type="button" class="btn" id="fPlus">＋1</button>
+    </div>
+    <div class="factors" id="fBox"></div>
+    <p class="note" style="text-align:center;margin:0">みらいが作ってくれた素因数分解を、工房用に作り直したもの。</p>
+  </section>
+
+  <section id="ansBox">
+    <p class="label">答え</p>
+    <div class="out" id="out"></div>
+    <div class="row">
+      <button type="button" class="btn" id="copy">コピー</button>
+      <button type="button" class="btn main" id="copyBack">コピーして手帳へ戻る</button>
+      <span class="toast" id="toast"></span>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const z = n => String(n).padStart(2, "0");
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
+/* ---------- 日付の道具（UTCで数えて、時差でずれないようにする） ---------- */
+const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; })();
+const toU = s => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const fromU = t => { const d = new Date(t); return `${d.getUTCFullYear()}-${z(d.getUTCMonth() + 1)}-${z(d.getUTCDate())}`; };
+const addDays = (s, n) => fromU(toU(s) + n * 864e5);
+const dowOf = s => new Date(toU(s)).getUTCDay();
+const holCache = new Map(); const HOL_EXTRA = {};
+function holidaysOf(y){
+  if(holCache.has(y)) return holCache.get(y);
+  const m = new Map();
+  if(y >= 2022 && y <= 2099){
+    const k = (mo, dd) => `${y}-${z(mo)}-${z(dd)}`;
+    const nthMon = (mo, n) => { const w = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(); return 1 + ((8 - w) % 7) + (n - 1) * 7; };
+    const spring = Math.floor(20.8431 + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+    const autumn = Math.floor(23.2488 + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+    [[1, 1, "元日"], [1, nthMon(1, 2), "成人の日"], [2, 11, "建国記念の日"], [2, 23, "天皇誕生日"], [3, spring, "春分の日"],
+     [4, 29, "昭和の日"], [5, 3, "憲法記念日"], [5, 4, "みどりの日"], [5, 5, "こどもの日"], [7, nthMon(7, 3), "海の日"],
+     [8, 11, "山の日"], [9, nthMon(9, 3), "敬老の日"], [9, autumn, "秋分の日"], [10, nthMon(10, 2), "スポーツの日"],
+     [11, 3, "文化の日"], [11, 23, "勤労感謝の日"]].forEach(([mo, dd, n]) => m.set(k(mo, dd), n));
+    for(const s of [...m.keys()]){ const mid = addDays(s, 1), next = addDays(s, 2); if(!m.has(mid) && m.has(next) && dowOf(mid) !== 0) m.set(mid, "国民の休日"); }
+    for(const s of [...m.keys()].sort()) if(dowOf(s) === 0){ let t = addDays(s, 1); while(m.has(t)) t = addDays(t, 1); m.set(t, "振替休日"); }
+  }
+  for(const [s, n] of Object.entries(HOL_EXTRA)) if(s.startsWith(y + "-")) m.set(s, n);
+  holCache.set(y, m); return m;
+}
+const holiday = s => holidaysOf(+s.slice(0, 4)).get(s) || "";
+const isOff = s => dowOf(s) === 0 || dowOf(s) === 6 || !!holiday(s);
+/* 「2026/12/11（金）」。年が今年なら年を省く */
+const fmtD = s => `${s.slice(0, 4) === todayStr.slice(0, 4) ? "" : s.slice(0, 4) + "/"}${+s.slice(5, 7)}/${+s.slice(8, 10)}（${WD[dowOf(s)]}）${holiday(s) ? " " + holiday(s) : ""}`;
+const yen = n => Math.round(n).toLocaleString("ja-JP") + "円";
+const num = (n, d = 10) => Number(n.toPrecision(12)).toLocaleString("ja-JP", { maximumFractionDigits: d });
+
+/* ---------- 答えの欄 ---------- */
+let answer = "";
+function show(main, sub = "", err = false){
+  const o = $("out"); o.className = "out" + (err ? " err" : "");
+  answer = err ? "" : main;
+  o.innerHTML = ""; o.append(document.createTextNode(main));
+  if(sub){ const s = document.createElement("small"); s.textContent = sub; o.append(s); }
+}
+
+/* ---------- 電卓：式を自分で読む（eval を使わない） ---------- */
+function calcEval(src){
+  const s = src.replace(/[×xX＊]/g, "*").replace(/[÷／]/g, "/").replace(/[－−ー]/g, "-").replace(/＋/g, "+").replace(/[（]/g, "(").replace(/[）]/g, ")").replace(/[，,\s]/g, "").replace(/[０-９．％]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  let i = 0;
+  const peek = () => s[i];
+  function atom(){
+    if(peek() === "-"){ i++; const v = atom(); return { v: -v.v, pct: v.pct }; }
+    if(peek() === "+"){ i++; return atom(); }
+    if(peek() === "("){ i++; const v = expr(); if(peek() !== ")") throw new Error("かっこが閉じていません"); i++; return post({ v, pct: false }); }
+    const m = /^\d*\.?\d+(e[+-]?\d+)?|^\d+\.?/.exec(s.slice(i));
+    if(!m) throw new Error(i >= s.length ? "式が途中で終わっています" : `「${s[i]}」が読めません`);
+    i += m[0].length; return post({ v: parseFloat(m[0]), pct: false });
+  }
+  function post(a){ while(peek() === "%"){ i++; a = { v: a.v / 100, pct: true }; } return a; }
+  function term(){
+    let a = atom(), v = a.v, single = a;
+    while(peek() === "*" || peek() === "/"){
+      const op = s[i++], b = atom(); single = null;
+      if(op === "*") v *= b.v; else { if(b.v === 0) throw new Error("0では割れません"); v /= b.v; }
+    }
+    return single || { v, pct: false };
+  }
+  function expr(){
+    let v = term().v;
+    while(peek() === "+" || peek() === "-"){
+      const op = s[i++], b = term();
+      /* 1000+10% は 1100（電卓と同じ「足す％」） */
+      const d = b.pct ? v * b.v : b.v;
+      v = op === "+" ? v + d : v - d;
+    }
+    return v;
+  }
+  if(!s) return null;
+  const v = expr();
+  if(i < s.length) throw new Error(`「${s.slice(i, i + 3)}」が読めません`);
+  if(!isFinite(v)) throw new Error("大きすぎて計算できません");
+  return Number(v.toPrecision(12));
+}
+const KEYS = [["C", "fn"], ["(", "fn"], [")", "fn"], ["÷", "op"], ["7"], ["8"], ["9"], ["×", "op"], ["4"], ["5"], ["6"], ["−", "op"], ["1"], ["2"], ["3"], ["+", "op"], ["0"], [".", ""], ["%", "fn"], ["⌫", "fn"], ["00"], ["±", "fn"], ["=", "eq"]];
+$("keys").innerHTML = KEYS.map(([k, c = ""]) => `<button type="button" class="${c}" data-k="${k}"${k === "=" ? ' style="grid-column:span 2"' : ""}>${k}</button>`).join("");
+const hist = [];
+function calcRun(){
+  const e = $("cExpr").value, r = $("cRes");
+  try{ const v = calcEval(e); if(v === null){ r.className = "disp-res"; r.textContent = "0"; show("0"); return null; }
+    r.className = "disp-res"; r.textContent = num(v); show(num(v), e + " ="); return v; }
+  catch(err){ r.className = "disp-res err"; r.textContent = err.message; show(err.message, "", true); return null; }
+}
+$("keys").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-k]"); if(!b) return; const k = b.dataset.k, x = $("cExpr");
+  if(k === "C") x.value = "";
+  else if(k === "⌫") x.value = x.value.slice(0, -1);
+  else if(k === "±") x.value = x.value.startsWith("-(") && x.value.endsWith(")") ? x.value.slice(2, -1) : x.value ? `-(${x.value})` : "-";
+  else if(k === "="){ const v = calcRun(); if(v !== null && x.value){ hist.unshift(`${x.value} = ${num(v)}`); hist.length = Math.min(hist.length, 8); x.value = String(v); renderHist(); } return; }
+  else x.value += k;
+  calcRun();
+});
+$("cExpr").addEventListener("input", calcRun);
+$("cExpr").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); $("keys").querySelector('[data-k="="]').click(); } });
+function renderHist(){ $("cHist").innerHTML = hist.map((h, i) => `<button type="button" data-h="${i}">${h.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</button>`).join(""); }
+$("cHist").addEventListener("click", e => { const b = e.target.closest("[data-h]"); if(!b) return; $("cExpr").value = hist[+b.dataset.h].split(" = ")[0]; calcRun(); });
+
+/* ---------- 切りかえ（モードのボタン） ---------- */
+function seg(id, onChange){
+  $(id).addEventListener("click", e => { const b = e.target.closest("[data-m]"); if(!b) return;
+    $(id).querySelectorAll("[data-m]").forEach(x => x.setAttribute("aria-pressed", x === b)); onChange(b.dataset.m); });
+}
+const modeOf = id => $(id).querySelector('[aria-pressed="true"]').dataset.m;
+
+/* ---------- 日付 ---------- */
+$("dBase").value = $("dFrom").value = todayStr; $("dTo").value = addDays(todayStr, 30);
+function dateRun(){
+  if(modeOf("dMode") === "after"){
+    const b = $("dBase").value, n = Math.trunc(+$("dN").value || 0), dir = +$("dDir").value, u = $("dUnit").value;
+    if(!b) return show("基準の日を選んでね", "", true);
+    let r;
+    if(u === "d") r = addDays(b, n * dir);
+    else if(u === "w") r = addDays(b, n * 7 * dir);
+    else if(u === "m"){ const [y, m, d] = b.split("-").map(Number), t = (y * 12 + m - 1) + n * dir, ny = Math.floor(t / 12), nm = t % 12 + 1, last = new Date(Date.UTC(ny, nm, 0)).getUTCDate(); r = `${ny}-${z(nm)}-${z(Math.min(d, last))}`; }
+    else { r = b; let c = 0; if(n > 3700) return show("平日は3700日までにしてね", "", true); while(c < n){ r = addDays(r, dir); if(!isOff(r)) c++; } }
+    const uj = { d: "日", w: "週", m: "か月", bd: "平日" }[u];
+    show(fmtD(r), `${fmtD(b)} の ${n}${uj}${dir > 0 ? "後" : "前"}${u === "m" && +b.slice(8) !== +r.slice(8) ? "（月末にそろえました）" : ""}`);
+  } else {
+    const f = $("dFrom").value, t = $("dTo").value; if(!f || !t) return show("日付を2つ選んでね", "", true);
+    const [a, c] = f <= t ? [f, t] : [t, f], d = Math.round((toU(c) - toU(a)) / 864e5) + ($("dIncl").checked ? 1 : 0);
+    let wk = 0; for(let x = a, k = 0; k < d + 1 && k < 40000; x = addDays(x, 1), k++){ if(x > c) break; if(x === a && !$("dIncl").checked) continue; if(!isOff(x)) wk++; }
+    show(`${d}日`, `${fmtD(a)} 〜 ${fmtD(c)}${$("dIncl").checked ? "（両はし入れて）" : ""}\n${Math.floor(d / 7)}週と${d % 7}日・そのうち平日（土日祝のぞく）${wk}日`);
+  }
+}
+seg("dMode", m => { $("dAfter").hidden = m !== "after"; $("dBetween").hidden = m !== "between"; dateRun(); });
+["dBase", "dN", "dUnit", "dDir", "dFrom", "dTo", "dIncl"].forEach(id => $(id).addEventListener("input", dateRun));
+
+/* ---------- 時間 ---------- */
+const mins = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const hm = m => `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + "分" : ""}`;
+function timeRun(){
+  if(modeOf("tMode") === "span"){
+    const s = $("tS").value, e = $("tE").value; if(!s || !e) return show("時刻を入れてね", "", true);
+    let d = mins(e) - mins(s); const over = d < 0; if(over) d += 1440;
+    const w = d - Math.max(0, Math.trunc(+$("tB").value || 0)); if(w < 0) return show("休けいが長すぎます", "", true);
+    show(hm(w), `${s} 〜 ${e}${over ? "（日またぎ）" : ""}・休けい ${+$("tB").value || 0}分・${num(w / 60, 2)}時間`);
+  } else {
+    const a = $("tA").value; if(!a) return show("時刻を入れてね", "", true);
+    const add = Math.trunc(+$("tM").value || 0), t = mins(a) + add, day = Math.floor(t / 1440), r = ((t % 1440) + 1440) % 1440;
+    show(`${Math.floor(r / 60)}:${z(r % 60)}`, `${a} の ${Math.abs(add)}分${add < 0 ? "前" : "後"}${day > 0 ? `（${day === 1 ? "次の日" : day + "日後"}）` : day < 0 ? `（${day === -1 ? "前の日" : -day + "日前"}）` : ""}`);
+  }
+}
+seg("tMode", m => { $("tSpan").hidden = m !== "span"; $("tAdd").hidden = m !== "add"; timeRun(); });
+["tS", "tE", "tB", "tA", "tM"].forEach(id => $(id).addEventListener("input", timeRun));
+
+/* ---------- 税・割引・割合 ---------- */
+function pctRun(){
+  const m = modeOf("pMode");
+  if(m === "tax"){ const p = +$("pP").value, r = +$("pR").value; if(!(p >= 0)) return show("金額を入れてね", "", true);
+    show(`税込 ${yen(Math.floor(p * (100 + r) / 100))}`, `${yen(p)} を税抜とみたとき（税 ${yen(Math.floor(p * r / 100))}）\n${yen(p)} を税込とみたときの税抜：${yen(Math.floor(p * 100 / (100 + r)))}`); }
+  else if(m === "off"){ const p = +$("oP").value, r = +$("oR").value; if(!(p >= 0)) return show("金額を入れてね", "", true);
+    const after = Math.floor(p * (100 - r) / 100); show(yen(after), `${yen(p)} の ${num(r)}％引き（${yen(p - after)} おとく）`); }
+  else { const a = +$("rA").value, b = +$("rB").value; if(!b) return show("B に 0 以外を入れてね", "", true);
+    const ch = (a - b) / Math.abs(b) * 100; show(`${num(a / b * 100, 2)}％`, `${num(a)} は ${num(b)} の ${num(a / b * 100, 2)}％\n${num(b)} → ${num(a)} は ${num(Math.abs(ch), 2)}％${ch >= 0 ? "ふえた" : "へった"}`); }
+}
+seg("pMode", m => { $("pTax").hidden = m !== "tax"; $("pOff").hidden = m !== "off"; $("pRatio").hidden = m !== "ratio"; pctRun(); });
+["pP", "pR", "oP", "oR", "rA", "rB"].forEach(id => $(id).addEventListener("input", pctRun));
+
+/* ---------- 割り勘 ---------- */
+function splitRun(){
+  const t = Math.round(+$("sT").value), n = Math.trunc(+$("sN").value), u = +$("sU").value;
+  if(!(t > 0) || !(n > 0)) return show("合計と人数を入れてね", "", true);
+  const each = Math.ceil(t / n / u) * u, diff = each * n - t;
+  show(`1人 ${yen(each)}`, `${yen(t)} を ${n}人で（${u}円単位で切り上げ）\n${n}人で ${yen(each * n)} 集まって、${diff ? yen(diff) + " 多い（お釣りかおつまみに）" : "ぴったり"}\nぴったり割ると 1人 ${num(t / n, 2)}円`);
+}
+["sT", "sN", "sU"].forEach(id => $(id).addEventListener("input", splitRun));
+
+/* ---------- 和暦・年齢 ---------- */
+const ERAS = [["令和", "2019-05-01"], ["平成", "1989-01-08"], ["昭和", "1926-12-25"], ["大正", "1912-07-30"], ["明治", "1868-01-25"]];
+$("wE").innerHTML = ERAS.map(([n]) => `<option>${n}</option>`).join(""); $("wY").value = todayStr.slice(0, 4); $("aT").value = todayStr;
+const eraYear = (e, y) => { const s = +ERAS.find(x => x[0] === e)[1].slice(0, 4); return y - s + 1; };
+function warekiRun(){
+  const m = modeOf("wMode");
+  if(m === "w"){ const y = Math.trunc(+$("wY").value); if(!(y >= 1868 && y <= 2200)) return show("1868〜2200年で入れてね", "", true);
+    /* 改元の年は2つの元号にまたがる */
+    const hits = ERAS.filter(([, s], i) => +s.slice(0, 4) <= y && (i === 0 || +ERAS[i - 1][1].slice(0, 4) >= y));
+    const txt = hits.map(([e]) => { const n = eraYear(e, y); return `${e}${n === 1 ? "元" : n}年`; });
+    show(txt.join(" / "), hits.length > 1 ? `${y}年は途中で元号が変わった年です（${+hits[0][1].slice(5, 7)}/${+hits[0][1].slice(8)}から${hits[0][0]}）` : `${y}年`); }
+  else if(m === "s"){ const e = $("wE").value, n = Math.trunc(+$("wN").value); if(!(n >= 1)) return show("1以上で入れてね", "", true);
+    const y = +ERAS.find(x => x[0] === e)[1].slice(0, 4) + n - 1; show(`${y}年`, `${e}${n === 1 ? "元" : n}年`); }
+  else { const b = $("aB").value, t = $("aT").value || todayStr; if(!b) return show("生まれた日を選んでね", "", true); if(t < b) return show("この日が生まれた日より前です", "", true);
+    let a = +t.slice(0, 4) - +b.slice(0, 4); if(t.slice(5) < b.slice(5)) a--;
+    const nb = `${+t.slice(0, 4) + (t.slice(5) < b.slice(5) ? 0 : 1)}-${b.slice(5)}`, left = Math.round((toU(nb.endsWith("02-29") && new Date(Date.UTC(+nb.slice(0, 4), 1, 29)).getUTCMonth() !== 1 ? nb.slice(0, 5) + "03-01" : nb) - toU(t)) / 864e5);
+    show(`${a}歳`, `${fmtD(b)} 生まれ・${fmtD(t)} の時点\n次の誕生日まで ${left}日`); }
+}
+seg("wMode", m => { $("wW").hidden = m !== "w"; $("wS").hidden = m !== "s"; $("wA").hidden = m !== "age"; warekiRun(); });
+["wY", "wE", "wN", "aB", "aT"].forEach(id => $(id).addEventListener("input", warekiRun));
+
+/* ---------- 素因数分解（みらいの作ったものを元に。大きい数でも止まらないよう、2と3のあとは 6k±1 だけ試す） ---------- */
+function factorize(n){
+  const list = [];
+  for(const p of [2, 3]) while(n % p === 0){ list.push(p); n /= p; }
+  for(let p = 5; p * p <= n; p += 6){ for(const q of [p, p + 2]) while(n % q === 0){ list.push(q); n /= q; } }
+  if(n > 1) list.push(n);
+  return list;
+}
+function primeRun(){
+  const n = Math.trunc(+$("fN").value), box = $("fBox");
+  if(!(n >= 2) || n > Number.MAX_SAFE_INTEGER){ box.innerHTML = ""; return show("2 から 9007199254740991 までで入れてね", "", true); }
+  const list = factorize(n);
+  box.innerHTML = list.map((p, i) => (i ? '<span class="times">×</span>' : "") + `<span class="factor">${p}</span>`).join("");
+  if(list.length === 1) show(`${n} は素数`, "これ以上分けられません");
+  else { const pw = []; for(const p of list){ const l = pw[pw.length - 1]; if(l && l[0] === p) l[1]++; else pw.push([p, 1]); }
+    show(`${n} = ${list.join(" × ")}`, `まとめると ${pw.map(([p, k]) => k > 1 ? `${p}^${k}` : p).join(" × ")}・ぜんぶ素数に分けられました`); }
+}
+$("fN").addEventListener("input", primeRun);
+$("fMinus").onclick = () => { $("fN").value = Math.max(2, Math.trunc(+$("fN").value) - 1); primeRun(); };
+$("fPlus").onclick = () => { $("fN").value = Math.trunc(+$("fN").value) + 1; primeRun(); };
+
+/* ---------- 計算をえらぶ ---------- */
+const TOOLS = [
+  ["calc", "🧮 電卓", "ふつうの計算", calcRun],
+  ["date", "📅 日付", "何日後・何日間", dateRun],
+  ["time", "🕘 時間", "勤務時間・何分後", timeRun],
+  ["pct", "🏷 税・割引", "税込・％引き・何％", pctRun],
+  ["split", "👥 割り勘", "1人いくら", splitRun],
+  ["wareki", "🎌 和暦・年齢", "令和・平成・何歳", warekiRun],
+  ["prime", "▦ 素因数分解", "数を素数に分ける", primeRun],
+];
+let cur = "calc"; try{ const s = localStorage.getItem("yadokari.calc.tool"); if(TOOLS.some(t => t[0] === s)) cur = s; }catch(_){}
+function pick(id){
+  cur = id; try{ localStorage.setItem("yadokari.calc.tool", id); }catch(_){}
+  $("chips").querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.t === id));
+  document.querySelectorAll("[data-tool]").forEach(s => s.hidden = s.dataset.tool !== id);
+  TOOLS.find(t => t[0] === id)[3]();
+}
+$("chips").innerHTML = TOOLS.map(([id, n, d]) => `<button type="button" class="chip" data-t="${id}"><b>${n}</b><small>${d}</small></button>`).join("");
+$("chips").addEventListener("click", e => { const c = e.target.closest(".chip"); if(c) pick(c.dataset.t); });
+
+/* ---------- コピーと戻る（暗号工房と同じ） ---------- */
+function goBack(){ try{ const r = document.referrer; if(r && new URL(r).origin === location.origin && history.length > 1){ history.back(); return; } }catch(_){} location.href = "./dashboard.html"; }
+async function copyOut(){
+  if(!answer) return false;
+  try{ await navigator.clipboard.writeText(answer); $("toast").textContent = `「${answer}」をコピーしました`; return true; }
+  catch(e){ const r = document.createRange(); r.selectNodeContents($("out").firstChild); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("toast").textContent = "選んだので、長押しでコピーしてください"; return false; }
+  finally{ setTimeout(() => $("toast").textContent = "", 2200); }
+}
+$("copy").onclick = () => copyOut();
+$("copyBack").onclick = async () => { if(await copyOut()) setTimeout(goBack, 450); };
+$("goBack").onclick = goBack;
+pick(cur);
+</script>
+</body>
+</html>

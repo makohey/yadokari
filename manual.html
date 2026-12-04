@@ -41,7 +41,7 @@
   <header><h1>🐚 ヤドカリの説明書<span class="en">Manual</span></h1><a class="back" href="./dashboard.html">← 月まとめへ</a></header>
   <p class="lead">知りたいところだけ読めば大丈夫です。わからなくても、何も壊れません。</p>
   <nav class="toc">
-    <a href="#about">どんな手帳？</a><a href="#core">いちばん大事なこと</a><a href="#input">入れる</a><a href="#card">確認カード</a><a href="#search">さがす</a><a href="#today">今日とこれから</a><a href="#cal">月・週</a><a href="#day">選んだ日</a><a href="#share">送る・日記</a><a href="#cipher">暗号工房</a><a href="#qr">QR工房</a><a href="#refill">リフィル工房</a><a href="#count">数える</a><a href="#review">ふりかえり</a><a href="#tags">すること</a><a href="#mods">部品</a><a href="#calendar">カレンダー</a><a href="#backup">控え・えさ</a><a href="#ai">ローカルくん</a><a href="#home">ホーム画面</a><a href="#faq">こまったとき</a>
+    <a href="#about">どんな手帳？</a><a href="#core">いちばん大事なこと</a><a href="#input">入れる</a><a href="#card">確認カード</a><a href="#search">さがす</a><a href="#today">今日とこれから</a><a href="#cal">月・週</a><a href="#day">選んだ日</a><a href="#share">送る・日記</a><a href="#cipher">暗号工房</a><a href="#calc">計算工房</a><a href="#qr">QR工房</a><a href="#refill">リフィル工房</a><a href="#count">数える</a><a href="#review">ふりかえり</a><a href="#tags">すること</a><a href="#mods">部品</a><a href="#calendar">カレンダー</a><a href="#backup">控え・えさ</a><a href="#ai">ローカルくん</a><a href="#home">ホーム画面</a><a href="#faq">こまったとき</a>
   </nav>
 
   <section id="about">
@@ -160,6 +160,20 @@
     </ul>
     <div class="warn"><b>本当に見られたくないことは AES を選んでください。</b>ほかは遊びの暗号で、解かれることがあります。<b>鍵（パスワード）はどこにもしまいません。</b>忘れると、誰にも元に戻せません。</div>
     <p class="note">暗号工房も外にはつながりません。計算は全部この端末の中です。ヒエログリフ・楔形文字は、端末にその字体がないと □ に見えることがあります。</p>
+  </section>
+
+  <section id="calc">
+    <h2>計算工房<span class="en">Calc</span></h2>
+    <p>入力欄のすぐ下の小さなボタン「🧮 計算工房」で別のページへ飛びます。暗号工房と同じように、計算をえらんで答えを出し、「コピーして手帳へ戻る」で手帳に戻れます。計算はこの端末の中だけ。入れた数字はしまいません（最後にえらんだ計算の種類だけ覚えます）。</p>
+    <ul>
+      <li><b>🧮 電卓</b>：ふつうの計算。× ÷ ％ かっこも使えます。「1000+10%」は 1100（お店の電卓と同じ）。「=」を押した式は下に8つまで残り、押すと呼び戻せます（ページを閉じると消えます）。</li>
+      <li><b>📅 日付</b>：「○日後・○週後・○か月後・平日で○日後（土日祝をとばす）」と、「2つの日の間は何日？（そのうち平日は何日）」。祝日も数えます。</li>
+      <li><b>🕘 時間</b>：はじまり〜おわり−休けい＝何時間（日をまたぐ夜勤もOK）。「○時の○分後」も。</li>
+      <li><b>🏷 税・割引</b>：税込・税抜（10%・8%、1円未満は切り捨て）、○％引き、「AはBの何％？」。</li>
+      <li><b>👥 割り勘</b>：合計と人数から1人いくら。100円単位などで切り上げて、集まりすぎる分も出します。</li>
+      <li><b>🎌 和暦・年齢</b>：西暦⇔和暦（明治〜令和。元号が変わった年は両方出ます）、生まれた日から何歳か、次の誕生日まで何日か。</li>
+      <li><b>▦ 素因数分解</b>：数を素数のかけ算に分けます。みらいが作ってくれたものを、工房用に作り直しました。</li>
+    </ul>
   </section>
 
   <section id="qr">
