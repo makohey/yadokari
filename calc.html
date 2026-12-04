@@ -65,7 +65,7 @@
     <h1>計算<span>工房</span><span class="en">Calc</span></h1>
     <button type="button" class="back" id="goBack">← 手帳へ戻る</button>
   </div>
-  <p class="lead">計算をえらんで、答えを出して、コピーして手帳へ戻ります。予定を立てるときの「何日後？」「何時間？」もここで。計算はこの端末の中だけで、入れた数字はどこにもしまいません。</p>
+  <p class="lead">計算をえらんで、答えを出して、コピーして手帳へ戻ります。予定を立てるときの「何日後？」「何時間？」もここで。計算はこの端末の中だけ。入れた数字はしまいません（外貨のレートだけは、次も使えるようこの端末に覚えます）。</p>
 
   <section>
     <p class="label">計算をえらぶ</p>
@@ -175,6 +175,44 @@
     </div>
     <div class="factors" id="fBox"></div>
     <p class="note" style="text-align:center;margin:0">みらいが作ってくれた素因数分解を、工房用に作り直したもの。</p>
+  </section>
+
+  <!-- 分数 -->
+  <section data-tool="frac" hidden>
+    <div class="field"><label for="qE">式（/ は分数の線。帯分数は「1と1/2」）</label><input id="qE" value="1/2 + 1/3" autocomplete="off" autocapitalize="off"></div>
+    <div class="row" id="qKeys"></div>
+    <p class="hint">きっちり分数のまま計算して、約分・帯分数・小数で出します。</p>
+  </section>
+
+  <!-- 図形・三角 -->
+  <section data-tool="tri" hidden>
+    <div class="seg" id="gMode"><button type="button" data-m="area" aria-pressed="true">三角形の面積</button><button type="button" data-m="survey" aria-pressed="false">三角測量</button><button type="button" data-m="height" aria-pressed="false">高さを測る</button></div>
+    <div id="gArea">
+      <div class="seg" id="gAreaBy" style="margin-top:8px"><button type="button" data-m="bh" aria-pressed="true">底辺と高さ</button><button type="button" data-m="sss" aria-pressed="false">3つの辺</button><button type="button" data-m="sas" aria-pressed="false">2辺と間の角</button></div>
+      <div class="grid2" id="gBH"><div class="field"><label for="gB">底辺</label><input type="number" id="gB" value="6" inputmode="decimal"></div><div class="field"><label for="gH">高さ</label><input type="number" id="gH" value="4" inputmode="decimal"></div></div>
+      <div class="grid2" id="gSSS" hidden><div class="field"><label for="ga">辺 a</label><input type="number" id="ga" value="3" inputmode="decimal"></div><div class="field"><label for="gb">辺 b</label><input type="number" id="gb" value="4" inputmode="decimal"></div><div class="field"><label for="gc">辺 c</label><input type="number" id="gc" value="5" inputmode="decimal"></div></div>
+      <div class="grid2" id="gSAS" hidden><div class="field"><label for="g1">辺 a</label><input type="number" id="g1" value="5" inputmode="decimal"></div><div class="field"><label for="g2">辺 b</label><input type="number" id="g2" value="8" inputmode="decimal"></div><div class="field"><label for="gC">間の角（度）</label><input type="number" id="gC" value="30" inputmode="decimal"></div></div>
+    </div>
+    <div id="gSurvey" hidden>
+      <div class="grid2"><div class="field"><label for="sL">基線の長さ（A〜B）</label><input type="number" id="sL" value="100" inputmode="decimal"></div><div class="field"><label for="sA">Aから見た角（度）</label><input type="number" id="sA" value="60" inputmode="decimal"></div><div class="field"><label for="sB">Bから見た角（度）</label><input type="number" id="sB" value="70" inputmode="decimal"></div></div>
+      <p class="hint">A と B の2か所から、遠くの目印 P を見ます。角は「基線（A〜B のまっすぐな線）」と「P の方向」のあいだの角。川の向こうの木まで、渡らずに何m あるか分かります。</p>
+    </div>
+    <div id="gHeight" hidden>
+      <div class="grid2"><div class="field"><label for="hD">ものまでの水平の距離</label><input type="number" id="hD" value="20" inputmode="decimal"></div><div class="field"><label for="hT">見上げた角（度）</label><input type="number" id="hT" value="35" inputmode="decimal"></div><div class="field"><label for="hE">目の高さ</label><input type="number" id="hE" value="1.6" inputmode="decimal"></div></div>
+      <p class="hint">木や建物のてっぺんを見上げた角から、高さを出します。角はスマホの「計測」アプリの水準器などで測れます。</p>
+    </div>
+    <p class="hint">長さの単位は何でもOK（m なら答えも m、面積は m²）。</p>
+  </section>
+
+  <!-- 外貨 -->
+  <section data-tool="fx" hidden>
+    <div class="grid2">
+      <div class="field"><label for="xC">通貨</label><select id="xC"></select></div>
+      <div class="field"><label for="xR" id="xRL">レート</label><input type="number" id="xR" inputmode="decimal" placeholder="アプリで見た数字"></div>
+      <div class="field"><label for="xA" id="xAL">金額</label><input type="number" id="xA" value="100" inputmode="decimal"></div>
+      <div class="field"><label for="xD">向き</label><select id="xD"><option value="toY">外貨 → 円</option><option value="toF">円 → 外貨</option></select></div>
+    </div>
+    <p class="hint" id="xNote">ヤドカリはネットにつながないので、レートは自分で入れます（銀行やカードのアプリで見た数字）。入れたレートと日付は、この端末にだけ覚えておきます。</p>
   </section>
 
   <section id="ansBox">
@@ -406,6 +444,101 @@ $("fN").addEventListener("input", primeRun);
 $("fMinus").onclick = () => { $("fN").value = Math.max(2, Math.trunc(+$("fN").value) - 1); primeRun(); };
 $("fPlus").onclick = () => { $("fN").value = Math.trunc(+$("fN").value) + 1; primeRun(); };
 
+/* ---------- 分数：BigInt の分数で、きっちり計算する ---------- */
+const gcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while(b){ [a, b] = [b, a % b]; } return a; };
+const F = (n, d = 1n) => { if(d === 0n) throw new Error("0では割れません"); if(d < 0n){ n = -n; d = -d; } const g = gcd(n, d) || 1n; return { n: n / g, d: d / g }; };
+const fAdd = (a, b) => F(a.n * b.d + b.n * a.d, a.d * b.d), fSub = (a, b) => F(a.n * b.d - b.n * a.d, a.d * b.d), fMul = (a, b) => F(a.n * b.n, a.d * b.d), fDiv = (a, b) => F(a.n * b.d, a.d * b.n);
+function fracEval(src){
+  const s = src.replace(/[×xX＊]/g, "*").replace(/[÷]/g, ":").replace(/[／]/g, "/").replace(/[－−ー]/g, "-").replace(/＋/g, "+").replace(/[（]/g, "(").replace(/[）]/g, ")").replace(/\s+/g, "").replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  let i = 0; const peek = () => s[i];
+  function numLit(){
+    const m = /^\d+(\.\d+)?/.exec(s.slice(i)); if(!m) throw new Error(i >= s.length ? "式が途中で終わっています" : `「${s[i]}」が読めません`);
+    i += m[0].length; const [w, f = ""] = m[0].split("."); let v = F(BigInt(w + f), 10n ** BigInt(f.length));
+    /* 帯分数「1と1/2」 */
+    if(peek() === "と"){ i++; const m2 = /^(\d+)\/(\d+)/.exec(s.slice(i)); if(!m2) throw new Error("「と」のあとは 1/2 のように書いてね"); i += m2[0].length; v = fAdd(v, F(BigInt(m2[1]), BigInt(m2[2]))); }
+    return v;
+  }
+  function atom(){
+    if(peek() === "-"){ i++; const v = atom(); return F(-v.n, v.d); }
+    if(peek() === "+"){ i++; return atom(); }
+    if(peek() === "("){ i++; const v = expr(); if(peek() !== ")") throw new Error("かっこが閉じていません"); i++; return v; }
+    return numLit();
+  }
+  /* 「/」は分数の線なので、× ÷ より先にくっつける（1/2×3/4 は (1/2)×(3/4)） */
+  function frac(){ let v = atom(); while(peek() === "/"){ i++; v = fDiv(v, atom()); } return v; }
+  function term(){ let v = frac(); while(peek() === "*" || peek() === ":"){ const op = s[i++], b = frac(); v = op === "*" ? fMul(v, b) : fDiv(v, b); } return v; }
+  function expr(){ let v = term(); while(peek() === "+" || peek() === "-"){ const op = s[i++], b = term(); v = op === "+" ? fAdd(v, b) : fSub(v, b); } return v; }
+  if(!s) return null; const v = expr(); if(i < s.length) throw new Error(`「${s.slice(i, i + 3)}」が読めません`); return v;
+}
+$("qKeys").innerHTML = ["+", "−", "×", "÷", "/", "と", "(", ")"].map(k => `<button type="button" class="btn" data-q="${k}">${k}</button>`).join("") + '<button type="button" class="btn" data-q="C">C</button>';
+$("qKeys").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if(!b) return; const x = $("qE"); x.value = b.dataset.q === "C" ? "" : x.value + b.dataset.q; fracRun(); });
+function fracRun(){
+  try{ const v = fracEval($("qE").value); if(!v) return show("式を入れてね", "", true);
+    const neg = v.n < 0n, an = neg ? -v.n : v.n, w = an / v.d, r = an % v.d, sg = neg ? "-" : "";
+    const main = v.d === 1n ? `${v.n}` : `${v.n}/${v.d}`;
+    const mixed = v.d !== 1n && w > 0n ? `帯分数：${sg}${w}と${r}/${v.d}` : "";
+    const dec = Number(v.n) / Number(v.d);
+    show(main, [`${$("qE").value} =`, mixed, `小数：${num(dec, 8)}${Number.isInteger(dec * 1e8) ? "" : "…"}`].filter(Boolean).join("\n"));
+  }catch(err){ show(err.message, "", true); }
+}
+$("qE").addEventListener("input", fracRun);
+
+/* ---------- 三角・測量 ---------- */
+const rad = d => d * Math.PI / 180;
+const nv = id => parseFloat($(id).value);
+function triRun(){
+  const m = modeOf("gMode");
+  if(m === "area"){
+    const by = modeOf("gAreaBy");
+    if(by === "bh"){ const b = nv("gB"), h = nv("gH"); if(!(b > 0 && h > 0)) return show("0より大きい数を入れてね", "", true); show(`${num(b * h / 2, 4)}`, `底辺 ${num(b)} × 高さ ${num(h)} ÷ 2`); }
+    else if(by === "sss"){ const a = nv("ga"), b = nv("gb"), c = nv("gc"); if(!(a > 0 && b > 0 && c > 0)) return show("0より大きい数を入れてね", "", true);
+      if(a + b <= c || b + c <= a || a + c <= b) return show("この3つの長さでは三角形になりません（どの2辺を足しても、残り1辺より長くないとだめ）", "", true);
+      const s2 = (a + b + c) / 2, A = Math.sqrt(s2 * (s2 - a) * (s2 - b) * (s2 - c));
+      const ang = (x, y, z) => Math.acos(Math.min(1, Math.max(-1, (y * y + z * z - x * x) / (2 * y * z)))) * 180 / Math.PI;
+      show(`${num(A, 4)}`, `ヘロンの公式（3辺 ${num(a)}・${num(b)}・${num(c)}）\n角：${num(ang(a, b, c), 1)}°・${num(ang(b, a, c), 1)}°・${num(ang(c, a, b), 1)}°${[ang(a, b, c), ang(b, a, c), ang(c, a, b)].some(x => Math.abs(x - 90) < 1e-9) ? "（直角三角形）" : ""}`); }
+    else { const a = nv("g1"), b = nv("g2"), C = nv("gC"); if(!(a > 0 && b > 0 && C > 0 && C < 180)) return show("辺は0より大きく、角は0〜180度で入れてね", "", true);
+      show(`${num(a * b * Math.sin(rad(C)) / 2, 4)}`, `${num(a)} × ${num(b)} × sin${num(C)}° ÷ 2\n残りの辺：${num(Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(rad(C))), 4)}`); }
+  } else if(m === "survey"){
+    const L = nv("sL"), A = nv("sA"), B = nv("sB");
+    if(!(L > 0)) return show("基線の長さを入れてね", "", true);
+    if(!(A > 0 && B > 0 && A + B < 180)) return show("角は0より大きく、2つ足して180度より小さく", "", true);
+    const P = 180 - A - B, AP = L * Math.sin(rad(B)) / Math.sin(rad(P)), BP = L * Math.sin(rad(A)) / Math.sin(rad(P)), H = AP * Math.sin(rad(A));
+    show(`基線から ${num(H, 3)}`, `P の角 ${num(P, 2)}°（正弦定理）\nA から P まで ${num(AP, 3)}・B から P まで ${num(BP, 3)}`);
+  } else {
+    const d = nv("hD"), t = nv("hT"), e = nv("hE") || 0;
+    if(!(d > 0 && t > 0 && t < 90)) return show("距離は0より大きく、角は0〜90度で入れてね", "", true);
+    const h = d * Math.tan(rad(t)) + e;
+    show(`高さ ${num(h, 2)}`, `${num(d)} × tan${num(t)}° ＋ 目の高さ ${num(e)}\nてっぺんまでのななめの距離 ${num(d / Math.cos(rad(t)), 2)}`);
+  }
+}
+seg("gMode", m => { $("gArea").hidden = m !== "area"; $("gSurvey").hidden = m !== "survey"; $("gHeight").hidden = m !== "height"; triRun(); });
+seg("gAreaBy", m => { $("gBH").hidden = m !== "bh"; $("gSSS").hidden = m !== "sss"; $("gSAS").hidden = m !== "sas"; triRun(); });
+["gB", "gH", "ga", "gb", "gc", "g1", "g2", "gC", "sL", "sA", "sB", "hD", "hT", "hE"].forEach(id => $(id).addEventListener("input", triRun));
+
+/* ---------- 外貨：レートは自分で入れる（ネットにつながない）。入れたレートと日付だけ、この端末に覚える ---------- */
+const CUR = [["USD", "米ドル", "$", 1], ["EUR", "ユーロ", "€", 1], ["GBP", "英ポンド", "£", 1], ["CNY", "中国元", "元", 1], ["KRW", "韓国ウォン", "₩", 100], ["TWD", "台湾ドル", "NT$", 1], ["HKD", "香港ドル", "HK$", 1], ["THB", "タイバーツ", "฿", 1], ["AUD", "豪ドル", "A$", 1], ["CAD", "カナダドル", "C$", 1], ["SGD", "シンガポールドル", "S$", 1], ["VND", "ベトナムドン", "₫", 100], ["PHP", "フィリピンペソ", "₱", 1], ["CHF", "スイスフラン", "Fr", 1]];
+const FXK = "yadokari.calc.fx";
+const fxGet = () => { try{ return JSON.parse(localStorage.getItem(FXK) || "{}"); }catch(_){ return {}; } };
+$("xC").innerHTML = CUR.map(([c, n]) => `<option value="${c}">${n}（${c}）</option>`).join("");
+try{ const last = fxGet()._last; if(last) $("xC").value = last; }catch(_){}
+function fxLoad(){ const c = CUR.find(x => x[0] === $("xC").value), r = fxGet()[c[0]];
+  $("xRL").textContent = `レート：${c[3]}${c[1]} ＝ 何円`; $("xR").value = r ? r.v : "";
+  $("xNote").textContent = r ? `このレートは ${+r.at.slice(5, 7)}/${+r.at.slice(8, 10)} に入れたものです。変わっていたら入れ直してね（ネットにはつながないので、自分で入れます）。` : "ヤドカリはネットにつながないので、レートは自分で入れます（銀行やカードのアプリで見た数字）。入れたレートと日付は、この端末にだけ覚えておきます。";
+  fxRun(); }
+function fxRun(){
+  const c = CUR.find(x => x[0] === $("xC").value), r = parseFloat($("xR").value), a = parseFloat($("xA").value), toY = $("xD").value === "toY";
+  $("xAL").textContent = toY ? `金額（${c[1]}）` : "金額（円）";
+  if(!(r > 0)) return show(`${c[1]}のレートを入れてね`, "", true);
+  if(!(a >= 0)) return show("金額を入れてね", "", true);
+  const per1 = r / c[3];
+  if(toY) show(`${num(Math.round(a * per1 * 100) / 100, 2)}円`, `${c[2]}${num(a)} × ${num(r)}円/${c[3]}${c[1]}`);
+  else show(`${c[2]}${num(a / per1, 2)}`, `${num(a)}円 ÷ ${num(r)}円/${c[3]}${c[1]}`);
+}
+$("xC").addEventListener("input", () => { const s = fxGet(); s._last = $("xC").value; try{ localStorage.setItem(FXK, JSON.stringify(s)); }catch(_){} fxLoad(); });
+$("xR").addEventListener("input", () => { const s = fxGet(), v = parseFloat($("xR").value); if(v > 0){ s[$("xC").value] = { v, at: todayStr }; try{ localStorage.setItem(FXK, JSON.stringify(s)); }catch(_){} } fxRun(); });
+["xA", "xD"].forEach(id => $(id).addEventListener("input", fxRun));
+fxLoad();
+
 /* ---------- 計算をえらぶ ---------- */
 const TOOLS = [
   ["calc", "🧮 電卓", "ふつうの計算", calcRun],
@@ -414,6 +547,9 @@ const TOOLS = [
   ["pct", "🏷 税・割引", "税込・％引き・何％", pctRun],
   ["split", "👥 割り勘", "1人いくら", splitRun],
   ["wareki", "🎌 和暦・年齢", "令和・平成・何歳", warekiRun],
+  ["frac", "½ 分数", "約分・帯分数", fracRun],
+  ["tri", "📐 三角・測量", "面積・距離・高さ", triRun],
+  ["fx", "💱 外貨", "レートは自分で", fxRun],
   ["prime", "▦ 素因数分解", "数を素数に分ける", primeRun],
 ];
 let cur = "calc"; try{ const s = localStorage.getItem("yadokari.calc.tool"); if(TOOLS.some(t => t[0] === s)) cur = s; }catch(_){}
