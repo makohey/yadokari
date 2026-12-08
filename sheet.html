@@ -44,6 +44,8 @@
   .colItem{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 8px}
   .colItem .nm{flex:1 1 120px}
   .colItem .opts{flex:1 1 100%}
+  .ltr{display:inline-block;min-width:1.6em;text-align:center;font-family:var(--mono);font-weight:700;font-size:12px;color:#fff;background:#6f8f5f;border-radius:6px;padding:0 4px;margin-right:4px}
+  .fx{font-family:var(--mono)}
   .tag{font-size:11.5px;border-radius:6px;padding:0 6px;background:#f1ebe3;color:var(--muted)}
   .chk{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;margin-right:10px;white-space:nowrap}
   .chk input{width:auto}
@@ -114,7 +116,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const z = n => String(n).padStart(2, "0");
 const KEY = "yadokari.sheets";
-const load = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; }catch(_){ return []; } };
+const load = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v.map(s => (s.cols.forEach(normCalc), s)) : []; }catch(_){ return []; } };
 function saveAll(list){ try{ localStorage.setItem(KEY, JSON.stringify(list)); return true; }catch(e){ alert("しまえませんでした（端末の空きが足りないかも）。CSVで書き出しておいてね"); return false; } }
 
 /* ---------- 列の種類 ---------- */
@@ -129,7 +131,31 @@ const TYPES = {
   pick:  { n: "選ぶ",   d: "決まった中から" },
 };
 const NUMERIC = t => t === "num" || t === "yen" || t === "time";
-const OPS = { sub: ["ひく", "−"], add: ["たす", "＋"], mul: ["かける", "×"], div: ["わる（％）", "÷"] };
+/* 列の記号：A, B, C … Z, AA … */
+const LET = i => i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + i % 26);
+/* 式：中では {列id} で持ち、見せるときだけ A・B … に直す（列の順番を変えても式がこわれない）。eval は使わない */
+function exprEval(expr, get){
+  let i = 0; const s = expr;
+  const sp = () => { while(s[i] === " ") i++; };
+  function atom(){ sp();
+    if(s[i] === "-"){ i++; const v = atom(); return v == null ? null : -v; }
+    if(s[i] === "("){ i++; const v = add(); sp(); if(s[i] !== ")") throw new Error("かっこが閉じていません"); i++; return v; }
+    if(s[i] === "{"){ const j = s.indexOf("}", i); const id = s.slice(i + 1, j); i = j + 1; return get(id); }
+    const m = /^\d*\.?\d+/.exec(s.slice(i)); if(!m) throw new Error(i >= s.length ? "式が途中で終わっています" : `「${s[i]}」が読めません`); i += m[0].length; return parseFloat(m[0]);
+  }
+  function mul(){ let v = atom(); for(;;){ sp(); const op = s[i]; if(op !== "*" && op !== "/") return v; i++; const b = atom(); if(v == null || b == null){ v = null; continue; } v = op === "*" ? v * b : (b === 0 ? null : v / b); } }
+  function add(){ let v = mul(); for(;;){ sp(); const op = s[i]; if(op !== "+" && op !== "-") return v; i++; const b = mul(); v = v == null || b == null ? null : op === "+" ? v + b : v - b; } }
+  const v = add(); sp(); if(i < s.length) throw new Error(`「${s.slice(i, i + 3)}」が読めません`); return v;
+}
+const exprRefs = e => [...e.matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
+/* 「C − D」→「{id}-{id}」。order は左からの列の並び（[{id}, …]） */
+function toIds(txt, order){
+  const t = txt.replace(/[×xＸ＊]/g, "*").replace(/[÷／]/g, "/").replace(/[－−ー]/g, "-").replace(/＋/g, "+").replace(/（/g, "(").replace(/）/g, ")").replace(/[Ａ-Ｚａ-ｚ０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).toUpperCase();
+  return t.replace(/[A-Z]+/g, L => { const k = L.length === 1 ? L.charCodeAt(0) - 65 : (L.charCodeAt(0) - 64) * 26 + L.charCodeAt(1) - 65; const c = order[k]; if(!c) throw new Error(`「${L}」の列はありません`); return `{${c.id}}`; });
+}
+const toLetters = (e, order) => e.replace(/\{([^}]+)\}/g, (_, id) => { const k = order.findIndex(c => c.id === id); return k < 0 ? "?" : LET(k); }).replace(/\*/g, "×").replace(/\//g, "÷").replace(/-/g, "−").replace(/\+/g, "＋");
+/* 前の形（op・a・b）の計算列を、式の形に直す */
+function normCalc(c){ if(c.calc && c.calc.op){ const { op, a, b } = c.calc; c.calc = { expr: op === "div" ? `{${a}}/{${b}}` : `{${a}}${{ sub: "-", add: "+", mul: "*" }[op]}{${b}}`, pct: op === "div" }; } return c; }
 const AGGS = { sum: "合計", avg: "平均", max: "最大", min: "最小" };
 const ROWKIND = {
   day:    { n: "日ごと",   d: "毎日の記録",     first: ["日付", "date"] },
@@ -148,10 +174,10 @@ const valOf = (c, raw) => { if(raw === "" || raw == null) return null; if(c.type
 const TEMPLATES = [
   { id: "pay", n: "💴 給料", d: "月ごと・支給と手取り", s: { name: "給料", kind: "month",
     cols: [["出勤日数", "num"], ["支給額", "yen"], ["手取り", "yen"], ["残業", "time"], ["メモ", "text"]],
-    calcs: [["div", "手取り", "支給額", "手取りの割合"]], aggs: { 出勤日数: ["sum", "avg"], 支給額: ["sum", "avg", "max"], 手取り: ["sum", "avg"], 残業: ["sum"] } } },
+    calcs: [["{手取り}/{支給額}", true, "手取りの割合"]], aggs: { 出勤日数: ["sum", "avg"], 支給額: ["sum", "avg", "max"], 手取り: ["sum", "avg"], 残業: ["sum"] } } },
   { id: "bal", n: "🎯 収支", d: "使った・戻った・回収率", s: { name: "収支", kind: "once",
     cols: [["内容", "text"], ["種類", "pick", "A, B, C"], ["使った", "yen"], ["戻った", "yen"]],
-    calcs: [["sub", "戻った", "使った", "差"], ["div", "戻った", "使った", "回収率"]], aggs: { 使った: ["sum"], 戻った: ["sum"], 差: ["sum"] } } },
+    calcs: [["{戻った}-{使った}", false, "差"], ["{戻った}/{使った}", true, "回収率"]], aggs: { 使った: ["sum"], 戻った: ["sum"], 差: ["sum"] } } },
   { id: "study", n: "📚 勉強・練習", d: "日ごと・時間を数える", s: { name: "勉強時間", kind: "day",
     cols: [["科目", "pick", "国語, 数学, 英語, 理科, 社会"], ["時間", "time"], ["やったこと", "text"], ["できた", "check"]],
     calcs: [], aggs: { 時間: ["sum", "avg"] } } },
@@ -160,22 +186,35 @@ const TEMPLATES = [
     calcs: [], aggs: { 金額: ["sum", "avg", "max"] } } },
   { id: "score", n: "📝 テスト", d: "点数と平均点", s: { name: "テストの点", kind: "once",
     cols: [["教科", "pick", "国語, 数学, 英語, 理科, 社会"], ["点数", "num"], ["満点", "num"], ["平均点", "num"]],
-    calcs: [["div", "点数", "満点", "得点率"], ["sub", "点数", "平均点", "平均との差"]], aggs: { 点数: ["sum", "avg", "max", "min"] } } },
+    calcs: [["{点数}/{満点}", true, "得点率"], ["{点数}-{平均点}", false, "平均との差"]], aggs: { 点数: ["sum", "avg", "max", "min"] } } },
 ];
 
 /* ---------- コードくん（質問 → 下書き → 確かめて作る） ---------- */
-let W = null; /* 下書き：{editId, step, name, kind, cols:[{id,name,type,opts}], calcs:[{id,op,a,b,name}], aggs:{colId:[...]}} */
+let W = null; /* 下書き：{editId, step, name, kind, cols:[{id,name,type,opts}], calcs:[{id,name,ids,src,pct}], aggs:{colId:[...]}} */
+/* 下書きの列の並び（左の列＝A、そのあと入力の列、計算の列） */
+const wOrder = () => [{ id: W.firstId || "_first" }, ...W.cols, ...W.calcs];
+/* 式の見た目（A・B…）を、いまの並びで作り直す */
+function calcSrc(){ for(const k of W.calcs) if(k.ids != null) k.src = toLetters(k.ids, wOrder()); }
+/* 書いた式を読む。だめなら理由を返す */
+function calcParse(k){
+  try{ const ids = toIds(k.src, wOrder()); const num = new Set(W.cols.filter(c => NUMERIC(c.type)).map(c => c.id));
+    for(const r of exprRefs(ids)){ if(!num.has(r)){ const L = LET(wOrder().findIndex(c => c.id === r)); return { err: `「${L}」は数字・お金・時間の列ではないので、式に使えません` }; } }
+    if(!exprRefs(ids).length) return { err: "列の記号（B・C など）を1つ以上入れてね" };
+    try{ exprEval(ids, () => 1); }catch(_){ return { err: /かっこ/.test(_.message) ? "かっこが閉じていません" : /途中/.test(_.message) ? "式が途中で終わっています" : "式が読めません（列の記号・数字・＋−×÷・かっこ が使えます）" }; }
+    return { ids };
+  }catch(e){ return { err: e.message }; }
+}
 const STEPS = ["name", "kind", "cols", "calcs", "aggs", "check"];
 function wizStart(from){
-  if(from){ W = JSON.parse(JSON.stringify({ editId: from.id, step: 0, name: from.name, kind: from.kind, cols: from.cols.filter(c => !c.first && !c.calc), calcs: from.cols.filter(c => c.calc).map(c => ({ id: c.id, name: c.name, ...c.calc })), aggs: from.aggs || {} })); }
+  if(from){ W = JSON.parse(JSON.stringify({ editId: from.id, step: 0, name: from.name, kind: from.kind, cols: from.cols.filter(c => !c.first && !c.calc), calcs: from.cols.filter(c => c.calc).map(c => ({ id: c.id, name: c.name, ids: c.calc.expr, src: "", pct: !!c.calc.pct })), aggs: from.aggs || {}, firstId: from.cols.find(c => c.first).id })); calcSrc(); }
   else W = { editId: null, step: 0, name: "", kind: "", cols: [], calcs: [], aggs: {} };
   $("view").hidden = true; $("wiz").hidden = false; wizRender(); $("wiz").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function applyTemplate(t){
   const ids = {}; const cols = t.s.cols.map(([name, type, opts]) => { const id = uid(); ids[name] = id; return { id, name, type, opts: opts || "" }; });
-  const calcs = t.s.calcs.map(([op, a, b, name]) => { const id = uid(); ids[name] = id; return { id, op, a: ids[a], b: ids[b], name }; });
+  const calcs = t.s.calcs.map(([e, pct, name]) => { const id = uid(), x = e.replace(/\{([^}]+)\}/g, (_, n) => `{${ids[n]}}`); ids[name] = id; return { id, name, ids: x, src: "", pct }; });
   const aggs = {}; for(const [k, v] of Object.entries(t.s.aggs)) if(ids[k]) aggs[ids[k]] = v;
-  W.name = t.s.name; W.kind = t.s.kind; W.cols = cols; W.calcs = calcs; W.aggs = aggs;
+  W.name = t.s.name; W.kind = t.s.kind; W.cols = cols; W.calcs = calcs; W.aggs = aggs; calcSrc();
 }
 const say = (q, sub = "") => `<div class="bot"><div class="face">🤖</div><div class="say">${q}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
 function wizRender(){
@@ -193,25 +232,27 @@ function wizRender(){
   }
   else if(st === "cols"){
     h += say("どんな列がいる？", "名前と種類を決めてね。「選ぶ」は、選びたいものをカンマ（,）で区切って書く。上下の矢印で順番を入れかえられるよ。");
-    h += `<div class="ans"><div class="colList">${W.cols.map((c, i) => `<div class="colItem" data-ci="${i}">
-      <input class="nm" data-f="name" value="${esc(c.name)}" placeholder="列の名前">
+    h += `<div class="ans"><p class="note" style="margin:0"><span class="ltr">A</span>は左の列（${esc(ROWKIND[W.kind]?.first[0] || "")}）。足した列には B・C … と記号がつきます。計算の式で使うよ。</p><div class="colList">${W.cols.map((c, i) => `<div class="colItem" data-ci="${i}">
+      <span class="ltr">${LET(i + 1)}</span><input class="nm" data-f="name" value="${esc(c.name)}" placeholder="列の名前">
       <select data-f="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${c.type === k ? " selected" : ""}>${v.n}（${v.d}）</option>`).join("")}</select>
       <button type="button" class="btn sm" data-up="${i}" aria-label="上へ">↑</button><button type="button" class="btn sm" data-dn="${i}" aria-label="下へ">↓</button><button type="button" class="btn sm ng" data-rm="${i}">消す</button>
       ${c.type === "pick" ? `<input class="opts" data-f="opts" value="${esc(c.opts)}" placeholder="選ぶもの：A, B, C">` : ""}</div>`).join("") || '<p class="note">まだ列がありません。</p>'}</div>
       <div class="row"><button type="button" class="btn" id="wAddCol">＋ 列を足す</button></div></div>`;
   }
   else if(st === "calcs"){
-    const nums = W.cols.filter(c => NUMERIC(c.type) && c.name.trim());
-    h += say("列どうしの計算はいる？", "「戻った − 使った」「点数 ÷ 満点」みたいな列を、自動で作れるよ。いらなければそのまま次へ。（わる は ％ で出ます）");
-    h += `<div class="ans">${nums.length < 2 ? '<p class="note">数字・お金・時間の列が2つ以上あると使えます。</p>' : `<div class="colList">${W.calcs.map((c, i) => `<div class="colItem" data-ki="${i}">
-      <select data-k="a">${nums.map(n => `<option value="${n.id}"${c.a === n.id ? " selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
-      <select data-k="op">${Object.entries(OPS).map(([k, v]) => `<option value="${k}"${c.op === k ? " selected" : ""}>${v[1]} ${v[0]}</option>`).join("")}</select>
-      <select data-k="b">${nums.map(n => `<option value="${n.id}"${c.b === n.id ? " selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
-      <input class="nm" data-k="name" value="${esc(c.name)}" placeholder="列の名前"><button type="button" class="btn sm ng" data-krm="${i}">消す</button></div>`).join("")}</div>
-      <div class="row"><button type="button" class="btn" id="wAddCalc">＋ 計算の列を足す</button></div>`}</div>`;
+    const order = wOrder(), nums = W.cols.filter(c => NUMERIC(c.type) && c.name.trim());
+    h += say("列どうしの計算はいる？", "列の記号で式を書いてね。たとえば「E − D」「(C + D) × 2」「C ÷ D」。「％で出す」にすると、100倍して ％ で見せます。いらなければそのまま次へ。");
+    h += `<div class="ans"><p class="note" style="margin:0 0 6px">使える列：${nums.map(n => `<span class="ltr">${LET(order.findIndex(c => c.id === n.id))}</span>${esc(n.name)}`).join("　") || "（数字・お金・時間の列がありません）"}</p>
+      ${nums.length ? `<div class="colList">${W.calcs.map((k, i) => { const r = calcParse(k); return `<div class="colItem" data-ki="${i}">
+      <span class="ltr">${LET(W.cols.length + 1 + i)}</span><input class="nm" data-k="name" value="${esc(k.name)}" placeholder="列の名前">
+      <input class="fx" data-k="src" value="${esc(k.src)}" placeholder="例：E − D" style="flex:1 1 140px" autocapitalize="characters" autocomplete="off">
+      <label class="chk"><input type="checkbox" data-k="pct"${k.pct ? " checked" : ""}>％で出す</label><button type="button" class="btn sm ng" data-krm="${i}">消す</button>
+      <span class="note" data-kmsg style="flex:1 1 100%;margin:0;${r.err ? "color:var(--warn)" : ""}">${r.err ? "⚠ " + esc(r.err) : "✓ 読めました"}</span></div>`; }).join("")}</div>
+      <div class="row"><button type="button" class="btn" id="wAddCalc">＋ 計算の列を足す</button>${nums.map(n => `<button type="button" class="btn sm" data-ins="${LET(order.findIndex(c => c.id === n.id))}">${LET(order.findIndex(c => c.id === n.id))}</button>`).join("")}${["＋", "−", "×", "÷", "(", ")"].map(o => `<button type="button" class="btn sm" data-ins="${o}">${o}</button>`).join("")}</div>
+      <p class="note">記号のボタンは、いま選んでいる式の欄に足します。</p>` : ""}</div>`;
   }
   else if(st === "aggs"){
-    const targets = [...W.cols.filter(c => NUMERIC(c.type)), ...W.calcs.filter(c => c.op !== "div")];
+    const targets = [...W.cols.filter(c => NUMERIC(c.type)), ...W.calcs.filter(c => !c.pct)];
     h += say("いちばん下に何を出す？", "件数（何行あるか）と、○×の割合は、いつも出ます。わる（％）の列は、全体の割合が出ます。");
     h += `<div class="ans">${targets.length ? targets.map(c => `<div class="colItem"><b class="nm">${esc(c.name)}</b>${Object.entries(AGGS).map(([k, n]) => `<label class="chk"><input type="checkbox" data-agg="${c.id}|${k}"${(W.aggs[c.id] || []).includes(k) ? " checked" : ""}>${n}</label>`).join("")}</div>`).join("") : '<p class="note">数字の列がないので、件数だけ出します。</p>'}</div>`;
   }
@@ -229,35 +270,43 @@ function wizCheck(){
   if(st === "name" && !W.name.trim()) return "表の名前を書いてね";
   if(st === "kind" && !W.kind) return "1行が何ごとか選んでね";
   if(st === "cols"){ if(!W.cols.length) return "列を1つ以上足してね"; if(W.cols.some(c => !c.name.trim())) return "名前のない列があります"; const n = W.cols.map(c => c.name.trim()); if(new Set(n).size !== n.length) return "同じ名前の列があります"; if(W.cols.some(c => c.type === "pick" && !c.opts.split(/[,、，]/).some(x => x.trim()))) return "「選ぶ」の列に、選ぶものを書いてね"; }
-  if(st === "calcs"){ if(W.calcs.some(c => !c.name.trim())) return "名前のない計算の列があります"; if(W.calcs.some(c => c.a === c.b && c.op !== "add" && c.op !== "mul")) return "同じ列どうしの ひく・わる は意味がないよ"; }
+  if(st === "calcs"){ if(W.calcs.some(c => !c.name.trim())) return "名前のない計算の列があります"; for(const k of W.calcs){ const r = calcParse(k); if(r.err) return `「${k.name}」の式：${r.err}`; k.ids = r.ids; } const n = [...W.cols, ...W.calcs].map(c => c.name.trim()); if(new Set(n).size !== n.length) return "同じ名前の列があります"; }
   return "";
 }
 $("wiz").addEventListener("input", e => {
   const t = e.target;
   if(t.id === "wName") W.name = t.value;
   const ci = t.closest("[data-ci]"); if(ci && t.dataset.f){ const c = W.cols[+ci.dataset.ci]; c[t.dataset.f] = t.value; if(t.dataset.f === "type") wizRender(); }
-  const ki = t.closest("[data-ki]"); if(ki && t.dataset.k){ W.calcs[+ki.dataset.ki][t.dataset.k] = t.value; }
+  const ki = t.closest("[data-ki]"); if(ki && t.dataset.k){ const k = W.calcs[+ki.dataset.ki]; if(t.dataset.k === "pct") k.pct = t.checked; else k[t.dataset.k] = t.value;
+    if(t.dataset.k === "src"){ const r = calcParse(k); if(!r.err) k.ids = r.ids; const m = ki.querySelector("[data-kmsg]"); m.textContent = r.err ? "⚠ " + r.err : "✓ 読めました"; m.style.color = r.err ? "var(--warn)" : ""; } }
   if(t.dataset.agg){ const [id, k] = t.dataset.agg.split("|"); const a = new Set(W.aggs[id] || []); t.checked ? a.add(k) : a.delete(k); W.aggs[id] = [...a]; }
 });
+let lastFx = null;
+$("wiz").addEventListener("focusin", e => { if(e.target.dataset?.k === "src") lastFx = e.target; });
 $("wiz").addEventListener("click", e => {
   const b = e.target.closest("button"); if(!b) return;
   if(b.dataset.tpl){ applyTemplate(TEMPLATES.find(t => t.id === b.dataset.tpl)); W.step = 1; return wizRender(); }
   if(b.dataset.kind){ W.kind = b.dataset.kind; return wizRender(); }
   if(b.id === "wAddCol"){ W.cols.push({ id: uid(), name: "", type: "num", opts: "" }); wizRender(); const l = $("wiz").querySelectorAll(".colItem .nm"); l[l.length - 1]?.focus(); return; }
-  if(b.dataset.rm != null){ const c = W.cols[+b.dataset.rm]; W.cols.splice(+b.dataset.rm, 1); W.calcs = W.calcs.filter(k => k.a !== c.id && k.b !== c.id); delete W.aggs[c.id]; return wizRender(); }
-  if(b.dataset.up != null || b.dataset.dn != null){ const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1; if(j < 0 || j >= W.cols.length) return; [W.cols[i], W.cols[j]] = [W.cols[j], W.cols[i]]; return wizRender(); }
-  if(b.id === "wAddCalc"){ const nums = W.cols.filter(c => NUMERIC(c.type) && c.name.trim()); W.calcs.push({ id: uid(), op: "sub", a: nums[0].id, b: nums[1].id, name: "" }); return wizRender(); }
+  if(b.dataset.rm != null){ const c = W.cols[+b.dataset.rm]; const used = W.calcs.filter(k => k.ids && exprRefs(k.ids).includes(c.id)); if(used.length && !confirm(`この列は「${used.map(k => k.name).join("・")}」の式で使っています。消すと、その計算の列も消えます。いい？`)) return; W.cols.splice(+b.dataset.rm, 1); W.calcs = W.calcs.filter(k => !used.includes(k)); delete W.aggs[c.id]; calcSrc(); return wizRender(); }
+  if(b.dataset.up != null || b.dataset.dn != null){ const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1; if(j < 0 || j >= W.cols.length) return; [W.cols[i], W.cols[j]] = [W.cols[j], W.cols[i]]; calcSrc(); return wizRender(); }
+  if(b.id === "wAddCalc"){ W.calcs.push({ id: uid(), name: "", ids: null, src: "", pct: false }); wizRender(); const l = $("wiz").querySelectorAll('[data-k="src"]'); lastFx = l[l.length - 1]; $("wiz").querySelectorAll('[data-k="name"]')[l.length - 1]?.focus(); return; }
+  if(b.dataset.ins){ const x = lastFx && document.body.contains(lastFx) ? lastFx : [...$("wiz").querySelectorAll('[data-k="src"]')].pop(); if(!x) return; x.value += (/[A-Z]$/.test(x.value) && /^[A-Z]/.test(b.dataset.ins) ? " " : "") + b.dataset.ins; x.dispatchEvent(new Event("input", { bubbles: true })); try{ x.setSelectionRange(x.value.length, x.value.length); }catch(_){} lastFx = x; return; }
   if(b.dataset.krm != null){ const k = W.calcs[+b.dataset.krm]; W.calcs.splice(+b.dataset.krm, 1); delete W.aggs[k.id]; return wizRender(); }
   if(b.id === "wPrev"){ W.step--; return wizRender(); }
-  if(b.id === "wNext"){ const m = wizCheck(); if(m) return alert(m); W.step++; /* 計算の列が使えない列を指していたら外す */ const ok = new Set(W.cols.filter(c => NUMERIC(c.type)).map(c => c.id)); W.calcs = W.calcs.filter(k => ok.has(k.a) && ok.has(k.b)); return wizRender(); }
+  if(b.id === "wNext"){ const m = wizCheck(); if(m) return alert(m); W.step++;
+    /* 種類を変えて、式の中の列が数字でなくなったら知らせる */
+    if(STEPS[W.step] === "calcs") calcSrc();
+    return wizRender(); }
   if(b.id === "wCancel"){ if(W.step > 1 && !confirm("ここまでの答えを捨てて、やめる？")) return; W = null; $("wiz").hidden = true; $("wiz").innerHTML = ""; if(curId) showSheet(curId); return; }
   if(b.id === "wDone"){ const s = buildSheet(false), list = load(); const i = list.findIndex(x => x.id === s.id); if(i >= 0) list[i] = s; else list.unshift(s); if(!saveAll(list)) return; W = null; $("wiz").hidden = true; $("wiz").innerHTML = ""; renderList(); showSheet(s.id); }
 });
 /* 下書きから表を組み立てる（形を直すときは、行の中身はそのまま） */
 function buildSheet(preview){
   const old = W.editId ? load().find(x => x.id === W.editId) : null;
-  const first = old ? old.cols.find(c => c.first) : { id: uid(), name: ROWKIND[W.kind].first[0], type: ROWKIND[W.kind].first[1], first: true };
-  const cols = [first, ...W.cols.map(c => ({ id: c.id, name: c.name.trim(), type: c.type, opts: c.type === "pick" ? c.opts : "" })), ...W.calcs.map(k => ({ id: k.id, name: k.name.trim(), type: "calc", calc: { op: k.op, a: k.a, b: k.b } }))];
+  if(!W.firstId) W.firstId = uid();
+  const first = old ? old.cols.find(c => c.first) : { id: W.firstId, name: ROWKIND[W.kind].first[0], type: ROWKIND[W.kind].first[1], first: true };
+  const cols = [first, ...W.cols.map(c => ({ id: c.id, name: c.name.trim(), type: c.type, opts: c.type === "pick" ? c.opts : "" })), ...W.calcs.map(k => ({ id: k.id, name: k.name.trim(), type: "calc", calc: { expr: k.ids, pct: !!k.pct } }))];
   const live = new Set(cols.map(c => c.id)), aggs = {};
   for(const [k, v] of Object.entries(W.aggs)) if(live.has(k) && v.length) aggs[k] = v;
   return { id: old ? old.id : uid(), name: W.name.trim(), kind: W.kind, cols, aggs, rows: old ? old.rows : [], created: old ? old.created : Date.now(), updated: Date.now() };
@@ -265,13 +314,11 @@ function buildSheet(preview){
 
 /* ---------- 表の本体 ---------- */
 let curId = null;
-function calcVal(s, col, row){
-  const ca = s.cols.find(c => c.id === col.calc.a), cb = s.cols.find(c => c.id === col.calc.b);
-  const a = ca ? valOf(ca, row.c[ca.id]) : null, b = cb ? valOf(cb, row.c[cb.id]) : null;
-  if(a == null || b == null) return null;
-  return { sub: a - b, add: a + b, mul: a * b, div: b ? a / b * 100 : null }[col.calc.op];
-}
-const calcType = (s, col) => { if(col.calc.op === "div") return "pct"; const ca = s.cols.find(c => c.id === col.calc.a); return col.calc.op === "mul" ? "num" : ca ? ca.type : "num"; };
+/* 式を計算する。get は列id → 数字（空なら null）。空の列がまじると答えも空 */
+function calcWith(col, get){ try{ const v = exprEval(col.calc.expr, get); return v == null || !isFinite(v) ? null : col.calc.pct ? v * 100 : v; }catch(_){ return null; } }
+function calcVal(s, col, row){ return calcWith(col, id => { const c = s.cols.find(x => x.id === id); return c ? valOf(c, row.c[id]) : null; }); }
+/* 答えの見せ方：％ ／ お金がまじればお金 ／ 時間だけの足し引きなら時間 ／ それ以外は数字 */
+const calcType = (s, col) => { if(col.calc.pct) return "pct"; const ts = exprRefs(col.calc.expr).map(id => s.cols.find(c => c.id === id)?.type); if(ts.includes("yen")) return "yen"; if(ts.length && ts.every(t => t === "time") && !/[*/]/.test(col.calc.expr)) return "time"; return "num"; };
 const fmtCalc = (v, t) => v == null ? "" : t === "pct" ? `${Number(v.toFixed(1)).toLocaleString("ja-JP")}％` : fmtNum(v, t);
 function cellHtml(s, c, r, preview){
   const v = r.c[c.id] ?? "", dis = preview ? " disabled" : "", at = `data-r="${r.id}" data-c="${c.id}"`;
@@ -289,7 +336,10 @@ function footHtml(s){
   return s.cols.map((c, i) => {
     if(i === 0) return `<td>${n}件</td>`;
     if(c.type === "check"){ const k = s.rows.filter(r => r.c[c.id]).length; return `<td><div>○ ${k}</div><div>${n ? Math.round(k / n * 100) : 0}％</div></td>`; }
-    if(c.type === "calc" && c.calc.op === "div"){ const ca = s.cols.find(x => x.id === c.calc.a), cb = s.cols.find(x => x.id === c.calc.b); let A = 0, B = 0; for(const r of s.rows){ const a = valOf(ca, r.c[ca.id]), b = valOf(cb, r.c[cb.id]); if(a != null && b != null){ A += a; B += b; } } return `<td><div>全体 ${B ? fmtCalc(A / B * 100, "pct") : "—"}</div></td>`; }
+    /* ％の列：そろって書いてある行の合計どうしで、同じ式を計算する（回収率なら 戻った合計 ÷ 使った合計） */
+    if(c.type === "calc" && c.calc.pct){ const refs = exprRefs(c.calc.expr), sum = Object.fromEntries(refs.map(id => [id, 0])); let k = 0;
+      for(const r of s.rows){ const v = refs.map(id => valOf(s.cols.find(x => x.id === id) || {}, r.c[id])); if(v.every(x => x != null)){ refs.forEach((id, j) => sum[id] += v[j]); k++; } }
+      const all = k ? calcWith(c, id => sum[id]) : null; return `<td><div>全体 ${all == null ? "—" : fmtCalc(all, "pct")}</div></td>`; }
     const ag = s.aggs?.[c.id]; if(!ag || !ag.length) return "<td></td>";
     const t = c.type === "calc" ? calcType(s, c) : c.type;
     const vals = s.rows.map(r => c.type === "calc" ? calcVal(s, c, r) : valOf(c, r.c[c.id])).filter(v => v != null && !isNaN(v));
@@ -298,7 +348,7 @@ function footHtml(s){
   }).join("") + "<td></td>";
 }
 function tableHtml(s, preview){
-  const head = s.cols.map(c => `<th>${esc(c.name)}<small>${c.type === "calc" ? `計算：${esc(s.cols.find(x => x.id === c.calc.a)?.name)} ${OPS[c.calc.op][1]} ${esc(s.cols.find(x => x.id === c.calc.b)?.name)}` : TYPES[c.type].n}</small></th>`).join("") + "<th></th>";
+  const head = s.cols.map((c, i) => `<th><span class="ltr">${LET(i)}</span>${esc(c.name)}<small>${c.type === "calc" ? `＝ ${esc(toLetters(c.calc.expr, s.cols))}${c.calc.pct ? "（％）" : ""}` : TYPES[c.type].n}</small></th>`).join("") + "<th></th>";
   const body = s.rows.map(r => `<tr data-row="${r.id}">${s.cols.map(c => cellHtml(s, c, r, preview)).join("")}<td class="del">${preview ? "" : `<button type="button" data-delrow="${r.id}" aria-label="この行を消す">×</button>`}</td></tr>`).join("");
   return `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${s.cols.length + 1}" class="empty">まだ行がありません。「＋ 行を足す」から書いてね。</td></tr>`}</tbody><tfoot><tr>${footHtml(s)}</tr></tfoot></table>`;
 }
@@ -348,7 +398,7 @@ const csvCell = v => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"
 $("csvBtn").onclick = async () => {
   const s = load().find(x => x.id === curId); if(!s) return;
   const lines = [s.cols.map(c => csvCell(c.name)).join(",")];
-  for(const r of s.rows) lines.push(s.cols.map(c => { if(c.type === "calc"){ const v = calcVal(s, c, r); return v == null ? "" : c.calc.op === "div" ? v.toFixed(1) : String(Number(v.toPrecision(12))); } if(c.type === "check") return r.c[c.id] ? "○" : ""; return csvCell(r.c[c.id]); }).join(","));
+  for(const r of s.rows) lines.push(s.cols.map(c => { if(c.type === "calc"){ const v = calcVal(s, c, r); return v == null ? "" : c.calc.pct ? v.toFixed(1) : String(Number(v.toPrecision(12))); } if(c.type === "check") return r.c[c.id] ? "○" : ""; return csvCell(r.c[c.id]); }).join(","));
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" }), name = `${s.name.replace(/[\\/:*?"<>|]/g, "_")}.csv`;
   const f = new File([blob], name, { type: "text/csv" });
   if(navigator.canShare && navigator.canShare({ files: [f] })){ try{ await navigator.share({ files: [f], title: s.name }); toast("渡しました"); return; }catch(e){ if(e.name === "AbortError") return; } }
