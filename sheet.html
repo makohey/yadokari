@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>表工房（ヤドカリ・試運転）</title>
+<!-- 表工房：ヤドカリの別ページ（試運転）。コードくんの質問に答えると、表の形ができる。
+     AIは使わない。外にはつながない。表はこの端末の中（localStorage：yadokari.sheets）にだけしまう -->
+<style>
+  :root{ --bg:#f7f0e8; --panel:#fffaf3; --ink:#3a2c24; --muted:#8b786b; --line:#eadccc; --ok:#2e7d5b; --sel:#4a7a3a; --warn:#a3461f; --mono:ui-monospace,Menlo,monospace; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.6;-webkit-text-size-adjust:100%;
+    padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 40px max(14px,env(safe-area-inset-left))}
+  .wrap{max-width:900px;margin:0 auto}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .back{font-size:14px;color:var(--ink);border:1px solid var(--line);background:#fffaf5;border-radius:999px;padding:6px 14px;white-space:nowrap;cursor:pointer;font-family:inherit}
+  h1{font-size:22px;margin:0;letter-spacing:.04em}h1 span{color:var(--sel)}
+  .en{font-size:.62em;font-weight:500;color:var(--muted);margin-left:5px}
+  .trial{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c9822b;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+  .beta{background:#fff3dc;border:1px solid #f0d9ae;border-radius:12px;padding:8px 12px;font-size:13px;margin:8px 0}
+  .beta b{color:var(--warn)}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 14px;margin:10px 0;box-shadow:0 6px 18px rgba(72,45,28,.06)}
+  .label{font-size:12.5px;font-weight:700;color:var(--muted);margin:0 0 6px}
+  .btn{font:inherit;font-weight:700;font-size:14px;border:1px solid var(--line);color:var(--ink);background:#fff;border-radius:999px;padding:6px 14px;cursor:pointer}
+  .btn.main{background:#e3f0dc;border-color:#a9cd98}
+  .btn.sm{font-size:12.5px;padding:3px 10px}
+  .btn.ng{color:var(--warn)}
+  .btn[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+  input,select{font-family:inherit;font-size:16px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 9px;min-width:0}
+  .note{font-size:12.5px;color:var(--muted)}
+  /* コードくん */
+  .bot{display:flex;gap:8px;align-items:flex-start}
+  .bot .face{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:#e3f0dc;display:flex;align-items:center;justify-content:center;font-size:18px}
+  .bot .say{background:#fff;border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:8px 12px;font-size:15px;flex:1;min-width:0}
+  .bot .say small{display:block;color:var(--muted);font-size:12.5px}
+  .step{font-size:12px;color:var(--muted);margin:0 0 6px}
+  .ans{margin:10px 0 0 42px}
+  .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+  .choice{font:inherit;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 10px;cursor:pointer}
+  .choice b{display:block;font-size:14px}.choice small{font-size:11.5px;color:var(--muted)}
+  .choice[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel);background:#f1f8ee}
+  .colList{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .colItem{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 8px}
+  .colItem .nm{flex:1 1 120px}
+  .colItem .opts{flex:1 1 100%}
+  .tag{font-size:11.5px;border-radius:6px;padding:0 6px;background:#f1ebe3;color:var(--muted)}
+  .chk{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;margin-right:10px;white-space:nowrap}
+  .chk input{width:auto}
+  /* 表 */
+  .sheets{display:flex;flex-wrap:wrap;gap:6px}
+  .tableWrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px;border:1px solid var(--line);border-radius:12px;background:#fff}
+  table{border-collapse:collapse;font-size:14px;min-width:100%}
+  th,td{border-bottom:1px solid var(--line);border-right:1px solid #f1e8dd;padding:0;white-space:nowrap}
+  th{background:#f6efe6;font-size:12.5px;padding:5px 8px;text-align:left;position:sticky;top:0}
+  th small{display:block;font-weight:400;color:var(--muted);font-size:10.5px}
+  td input,td select{border:0;border-radius:0;background:transparent;font-size:15px;padding:6px 8px;width:100%;min-width:90px}
+  td input[type=checkbox]{width:22px;height:22px;min-width:0;margin:6px auto;display:block}
+  td.num input{text-align:right;font-family:var(--mono)}
+  td.calc{background:#f7faf4;text-align:right;font-family:var(--mono);padding:6px 8px;color:#3c5a2e}
+  td.del{width:1%}td.del button{border:0;background:none;color:var(--muted);font-size:16px;padding:4px 8px;cursor:pointer}
+  tfoot td{background:#f6efe6;font-size:12.5px;padding:5px 8px;text-align:right;font-family:var(--mono);vertical-align:top}
+  tfoot td:first-child{text-align:left;font-family:inherit;font-weight:700}
+  tfoot td div{white-space:nowrap}
+  .empty{padding:14px;color:var(--muted);font-size:14px}
+  .toast{font-size:12.5px;color:var(--ok)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>表<span>工房</span><span class="en">Sheet</span><span class="trial">試運転</span></h1>
+    <button type="button" class="back" id="goBack">← 手帳へ戻る</button>
+  </div>
+  <div class="beta"><b>⚠ 試運転中です。ご注意ください。</b>形や使い方はこれから変わることがあります。表はこの端末の中にだけしまいます（ネットにはつながない）。<b>えさ（控え）にはまだ入りません。</b>大事な表は「CSVで書き出す」で、ときどき外に控えておいてください。</div>
+
+  <!-- 表のリスト -->
+  <section id="listBox">
+    <p class="label">わたしの表</p>
+    <div class="sheets" id="sheets"></div>
+    <div class="row">
+      <button type="button" class="btn main" id="newBtn">＋ 新しい表（コードくんに聞く）</button>
+      <label class="btn" style="position:relative;overflow:hidden">📥 CSVを読みこむ<input type="file" id="csvIn" accept=".csv,text/csv" style="position:absolute;inset:0;opacity:0"></label>
+    </div>
+  </section>
+
+  <!-- コードくん -->
+  <section id="wiz" hidden></section>
+
+  <!-- 表の本体 -->
+  <section id="view" hidden>
+    <div class="row" style="margin-top:0;justify-content:space-between">
+      <b id="vName" style="font-size:17px"></b>
+      <span class="row" style="margin:0">
+        <button type="button" class="btn sm" id="sortBtn">並べかえ</button>
+        <button type="button" class="btn sm" id="editBtn">形を直す</button>
+        <button type="button" class="btn sm" id="csvBtn">CSVで書き出す</button>
+        <button type="button" class="btn sm ng" id="delBtn">表を消す</button>
+      </span>
+    </div>
+    <div class="tableWrap" id="tableWrap"></div>
+    <div class="row">
+      <button type="button" class="btn main" id="addRow">＋ 行を足す</button>
+      <span class="toast" id="toast"></span>
+    </div>
+    <p class="note">書いたそばから、この端末にしまいます。灰色の列（計算）は自動です。いちばん下の段に合計などが出ます。</p>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const z = n => String(n).padStart(2, "0");
+const KEY = "yadokari.sheets";
+const load = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; }catch(_){ return []; } };
+function saveAll(list){ try{ localStorage.setItem(KEY, JSON.stringify(list)); return true; }catch(e){ alert("しまえませんでした（端末の空きが足りないかも）。CSVで書き出しておいてね"); return false; } }
+
+/* ---------- 列の種類 ---------- */
+const TYPES = {
+  text:  { n: "文字",   d: "名前・メモなど" },
+  num:   { n: "数字",   d: "回数・点数など" },
+  yen:   { n: "お金",   d: "円で数える" },
+  date:  { n: "日付",   d: "年月日" },
+  month: { n: "月",     d: "年と月" },
+  time:  { n: "時間",   d: "1:30 のように" },
+  check: { n: "○×",     d: "できた・出席など" },
+  pick:  { n: "選ぶ",   d: "決まった中から" },
+};
+const NUMERIC = t => t === "num" || t === "yen" || t === "time";
+const OPS = { sub: ["ひく", "−"], add: ["たす", "＋"], mul: ["かける", "×"], div: ["わる（％）", "÷"] };
+const AGGS = { sum: "合計", avg: "平均", max: "最大", min: "最小" };
+const ROWKIND = {
+  day:    { n: "日ごと",   d: "毎日の記録",     first: ["日付", "date"] },
+  month:  { n: "月ごと",   d: "給料・月の集計", first: ["月", "month"] },
+  once:   { n: "1回ごと",  d: "できごとのたび", first: ["日付", "date"] },
+  person: { n: "人・ものごと", d: "名簿・一覧",  first: ["名前", "text"] },
+};
+
+/* 「1:30」→90分、90→「1:30」 */
+const toMin = v => { if(v === "" || v == null) return null; const m = /^(\d+):(\d{1,2})$/.exec(String(v).trim()); if(m) return +m[1] * 60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : n * 60; };
+const fromMin = m => m == null || isNaN(m) ? "" : `${m < 0 ? "-" : ""}${Math.floor(Math.abs(m) / 60)}:${z(Math.round(Math.abs(m) % 60))}`;
+const fmtNum = (v, t) => v == null || isNaN(v) ? "" : t === "time" ? fromMin(v) : t === "yen" ? Math.round(v).toLocaleString("ja-JP") + "円" : Number(v.toPrecision(10)).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+const valOf = (c, raw) => { if(raw === "" || raw == null) return null; if(c.type === "time") return toMin(raw); if(c.type === "num" || c.type === "yen"){ const n = parseFloat(String(raw).replace(/[,円\s]/g, "")); return isNaN(n) ? null : n; } return raw; };
+
+/* ---------- ひな形（質問に先に答えを入れておくだけ） ---------- */
+const TEMPLATES = [
+  { id: "pay", n: "💴 給料", d: "月ごと・支給と手取り", s: { name: "給料", kind: "month",
+    cols: [["出勤日数", "num"], ["支給額", "yen"], ["手取り", "yen"], ["残業", "time"], ["メモ", "text"]],
+    calcs: [["div", "手取り", "支給額", "手取りの割合"]], aggs: { 出勤日数: ["sum", "avg"], 支給額: ["sum", "avg", "max"], 手取り: ["sum", "avg"], 残業: ["sum"] } } },
+  { id: "bal", n: "🎯 収支", d: "使った・戻った・回収率", s: { name: "収支", kind: "once",
+    cols: [["内容", "text"], ["種類", "pick", "A, B, C"], ["使った", "yen"], ["戻った", "yen"]],
+    calcs: [["sub", "戻った", "使った", "差"], ["div", "戻った", "使った", "回収率"]], aggs: { 使った: ["sum"], 戻った: ["sum"], 差: ["sum"] } } },
+  { id: "study", n: "📚 勉強・練習", d: "日ごと・時間を数える", s: { name: "勉強時間", kind: "day",
+    cols: [["科目", "pick", "国語, 数学, 英語, 理科, 社会"], ["時間", "time"], ["やったこと", "text"], ["できた", "check"]],
+    calcs: [], aggs: { 時間: ["sum", "avg"] } } },
+  { id: "kakei", n: "🧾 家計", d: "日ごと・分類と金額", s: { name: "家計", kind: "day",
+    cols: [["品目", "text"], ["分類", "pick", "食費, 日用品, 交通, 趣味, その他"], ["金額", "yen"]],
+    calcs: [], aggs: { 金額: ["sum", "avg", "max"] } } },
+  { id: "score", n: "📝 テスト", d: "点数と平均点", s: { name: "テストの点", kind: "once",
+    cols: [["教科", "pick", "国語, 数学, 英語, 理科, 社会"], ["点数", "num"], ["満点", "num"], ["平均点", "num"]],
+    calcs: [["div", "点数", "満点", "得点率"], ["sub", "点数", "平均点", "平均との差"]], aggs: { 点数: ["sum", "avg", "max", "min"] } } },
+];
+
+/* ---------- コードくん（質問 → 下書き → 確かめて作る） ---------- */
+let W = null; /* 下書き：{editId, step, name, kind, cols:[{id,name,type,opts}], calcs:[{id,op,a,b,name}], aggs:{colId:[...]}} */
+const STEPS = ["name", "kind", "cols", "calcs", "aggs", "check"];
+function wizStart(from){
+  if(from){ W = JSON.parse(JSON.stringify({ editId: from.id, step: 0, name: from.name, kind: from.kind, cols: from.cols.filter(c => !c.first && !c.calc), calcs: from.cols.filter(c => c.calc).map(c => ({ id: c.id, name: c.name, ...c.calc })), aggs: from.aggs || {} })); }
+  else W = { editId: null, step: 0, name: "", kind: "", cols: [], calcs: [], aggs: {} };
+  $("view").hidden = true; $("wiz").hidden = false; wizRender(); $("wiz").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function applyTemplate(t){
+  const ids = {}; const cols = t.s.cols.map(([name, type, opts]) => { const id = uid(); ids[name] = id; return { id, name, type, opts: opts || "" }; });
+  const calcs = t.s.calcs.map(([op, a, b, name]) => { const id = uid(); ids[name] = id; return { id, op, a: ids[a], b: ids[b], name }; });
+  const aggs = {}; for(const [k, v] of Object.entries(t.s.aggs)) if(ids[k]) aggs[ids[k]] = v;
+  W.name = t.s.name; W.kind = t.s.kind; W.cols = cols; W.calcs = calcs; W.aggs = aggs;
+}
+const say = (q, sub = "") => `<div class="bot"><div class="face">🤖</div><div class="say">${q}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+function wizRender(){
+  const st = STEPS[W.step], box = $("wiz");
+  let h = `<p class="step">コードくん　${W.step + 1} / ${STEPS.length}${W.editId ? "（形を直しています）" : ""}</p>`;
+  if(st === "name"){
+    h += say("どんなことを記録する表？", "名前をつけてね。ひな形から始めると、このあとの質問に答えが入った状態になるよ（あとで全部直せる）。");
+    h += `<div class="ans"><input id="wName" value="${esc(W.name)}" placeholder="例：電気代、部活の出欠、収支" style="width:100%">`;
+    if(!W.editId) h += `<p class="label" style="margin-top:10px">ひな形から始める（なくてもOK）</p><div class="choices">${TEMPLATES.map(t => `<button type="button" class="choice" data-tpl="${t.id}"><b>${t.n}</b><small>${t.d}</small></button>`).join("")}</div>`;
+    h += `</div>`;
+  }
+  else if(st === "kind"){
+    h += say(`「${esc(W.name)}」の1行は、何ごと？`, `いちばん左の列が決まるよ。${W.editId ? "（形を直すときは変えられません）" : ""}`);
+    h += `<div class="ans choices">${Object.entries(ROWKIND).map(([k, v]) => `<button type="button" class="choice" data-kind="${k}" aria-pressed="${W.kind === k}"${W.editId ? " disabled" : ""}><b>${v.n}</b><small>${v.d}（左の列：${v.first[0]}）</small></button>`).join("")}</div>`;
+  }
+  else if(st === "cols"){
+    h += say("どんな列がいる？", "名前と種類を決めてね。「選ぶ」は、選びたいものをカンマ（,）で区切って書く。上下の矢印で順番を入れかえられるよ。");
+    h += `<div class="ans"><div class="colList">${W.cols.map((c, i) => `<div class="colItem" data-ci="${i}">
+      <input class="nm" data-f="name" value="${esc(c.name)}" placeholder="列の名前">
+      <select data-f="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${c.type === k ? " selected" : ""}>${v.n}（${v.d}）</option>`).join("")}</select>
+      <button type="button" class="btn sm" data-up="${i}" aria-label="上へ">↑</button><button type="button" class="btn sm" data-dn="${i}" aria-label="下へ">↓</button><button type="button" class="btn sm ng" data-rm="${i}">消す</button>
+      ${c.type === "pick" ? `<input class="opts" data-f="opts" value="${esc(c.opts)}" placeholder="選ぶもの：A, B, C">` : ""}</div>`).join("") || '<p class="note">まだ列がありません。</p>'}</div>
+      <div class="row"><button type="button" class="btn" id="wAddCol">＋ 列を足す</button></div></div>`;
+  }
+  else if(st === "calcs"){
+    const nums = W.cols.filter(c => NUMERIC(c.type) && c.name.trim());
+    h += say("列どうしの計算はいる？", "「戻った − 使った」「点数 ÷ 満点」みたいな列を、自動で作れるよ。いらなければそのまま次へ。（わる は ％ で出ます）");
+    h += `<div class="ans">${nums.length < 2 ? '<p class="note">数字・お金・時間の列が2つ以上あると使えます。</p>' : `<div class="colList">${W.calcs.map((c, i) => `<div class="colItem" data-ki="${i}">
+      <select data-k="a">${nums.map(n => `<option value="${n.id}"${c.a === n.id ? " selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
+      <select data-k="op">${Object.entries(OPS).map(([k, v]) => `<option value="${k}"${c.op === k ? " selected" : ""}>${v[1]} ${v[0]}</option>`).join("")}</select>
+      <select data-k="b">${nums.map(n => `<option value="${n.id}"${c.b === n.id ? " selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
+      <input class="nm" data-k="name" value="${esc(c.name)}" placeholder="列の名前"><button type="button" class="btn sm ng" data-krm="${i}">消す</button></div>`).join("")}</div>
+      <div class="row"><button type="button" class="btn" id="wAddCalc">＋ 計算の列を足す</button></div>`}</div>`;
+  }
+  else if(st === "aggs"){
+    const targets = [...W.cols.filter(c => NUMERIC(c.type)), ...W.calcs.filter(c => c.op !== "div")];
+    h += say("いちばん下に何を出す？", "件数（何行あるか）と、○×の割合は、いつも出ます。わる（％）の列は、全体の割合が出ます。");
+    h += `<div class="ans">${targets.length ? targets.map(c => `<div class="colItem"><b class="nm">${esc(c.name)}</b>${Object.entries(AGGS).map(([k, n]) => `<label class="chk"><input type="checkbox" data-agg="${c.id}|${k}"${(W.aggs[c.id] || []).includes(k) ? " checked" : ""}>${n}</label>`).join("")}</div>`).join("") : '<p class="note">数字の列がないので、件数だけ出します。</p>'}</div>`;
+  }
+  else if(st === "check"){
+    const s = buildSheet(true);
+    h += say("こんな表になるよ。これでどう？", "見本は空の1行だけ。作ったあとも「形を直す」でまたここに来られます。");
+    h += `<div class="ans"><p style="margin:0 0 4px"><b>${esc(s.name)}</b>　<span class="tag">${ROWKIND[s.kind].n}</span></p><div class="tableWrap">${tableHtml({ ...s, rows: [{ id: "x", c: {} }] }, true)}</div></div>`;
+  }
+  h += `<div class="row" style="justify-content:space-between;margin-top:12px"><span class="row" style="margin:0">${W.step ? '<button type="button" class="btn" id="wPrev">← もどる</button>' : ""}<button type="button" class="btn" id="wCancel">やめる</button></span>
+    ${st === "check" ? `<button type="button" class="btn main" id="wDone">${W.editId ? "この形にする" : "この表を作る"}</button>` : '<button type="button" class="btn main" id="wNext">次へ →</button>'}</div>`;
+  box.innerHTML = h;
+}
+function wizCheck(){
+  const st = STEPS[W.step];
+  if(st === "name" && !W.name.trim()) return "表の名前を書いてね";
+  if(st === "kind" && !W.kind) return "1行が何ごとか選んでね";
+  if(st === "cols"){ if(!W.cols.length) return "列を1つ以上足してね"; if(W.cols.some(c => !c.name.trim())) return "名前のない列があります"; const n = W.cols.map(c => c.name.trim()); if(new Set(n).size !== n.length) return "同じ名前の列があります"; if(W.cols.some(c => c.type === "pick" && !c.opts.split(/[,、，]/).some(x => x.trim()))) return "「選ぶ」の列に、選ぶものを書いてね"; }
+  if(st === "calcs"){ if(W.calcs.some(c => !c.name.trim())) return "名前のない計算の列があります"; if(W.calcs.some(c => c.a === c.b && c.op !== "add" && c.op !== "mul")) return "同じ列どうしの ひく・わる は意味がないよ"; }
+  return "";
+}
+$("wiz").addEventListener("input", e => {
+  const t = e.target;
+  if(t.id === "wName") W.name = t.value;
+  const ci = t.closest("[data-ci]"); if(ci && t.dataset.f){ const c = W.cols[+ci.dataset.ci]; c[t.dataset.f] = t.value; if(t.dataset.f === "type") wizRender(); }
+  const ki = t.closest("[data-ki]"); if(ki && t.dataset.k){ W.calcs[+ki.dataset.ki][t.dataset.k] = t.value; }
+  if(t.dataset.agg){ const [id, k] = t.dataset.agg.split("|"); const a = new Set(W.aggs[id] || []); t.checked ? a.add(k) : a.delete(k); W.aggs[id] = [...a]; }
+});
+$("wiz").addEventListener("click", e => {
+  const b = e.target.closest("button"); if(!b) return;
+  if(b.dataset.tpl){ applyTemplate(TEMPLATES.find(t => t.id === b.dataset.tpl)); W.step = 1; return wizRender(); }
+  if(b.dataset.kind){ W.kind = b.dataset.kind; return wizRender(); }
+  if(b.id === "wAddCol"){ W.cols.push({ id: uid(), name: "", type: "num", opts: "" }); wizRender(); const l = $("wiz").querySelectorAll(".colItem .nm"); l[l.length - 1]?.focus(); return; }
+  if(b.dataset.rm != null){ const c = W.cols[+b.dataset.rm]; W.cols.splice(+b.dataset.rm, 1); W.calcs = W.calcs.filter(k => k.a !== c.id && k.b !== c.id); delete W.aggs[c.id]; return wizRender(); }
+  if(b.dataset.up != null || b.dataset.dn != null){ const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1; if(j < 0 || j >= W.cols.length) return; [W.cols[i], W.cols[j]] = [W.cols[j], W.cols[i]]; return wizRender(); }
+  if(b.id === "wAddCalc"){ const nums = W.cols.filter(c => NUMERIC(c.type) && c.name.trim()); W.calcs.push({ id: uid(), op: "sub", a: nums[0].id, b: nums[1].id, name: "" }); return wizRender(); }
+  if(b.dataset.krm != null){ const k = W.calcs[+b.dataset.krm]; W.calcs.splice(+b.dataset.krm, 1); delete W.aggs[k.id]; return wizRender(); }
+  if(b.id === "wPrev"){ W.step--; return wizRender(); }
+  if(b.id === "wNext"){ const m = wizCheck(); if(m) return alert(m); W.step++; /* 計算の列が使えない列を指していたら外す */ const ok = new Set(W.cols.filter(c => NUMERIC(c.type)).map(c => c.id)); W.calcs = W.calcs.filter(k => ok.has(k.a) && ok.has(k.b)); return wizRender(); }
+  if(b.id === "wCancel"){ if(W.step > 1 && !confirm("ここまでの答えを捨てて、やめる？")) return; W = null; $("wiz").hidden = true; $("wiz").innerHTML = ""; if(curId) showSheet(curId); return; }
+  if(b.id === "wDone"){ const s = buildSheet(false), list = load(); const i = list.findIndex(x => x.id === s.id); if(i >= 0) list[i] = s; else list.unshift(s); if(!saveAll(list)) return; W = null; $("wiz").hidden = true; $("wiz").innerHTML = ""; renderList(); showSheet(s.id); }
+});
+/* 下書きから表を組み立てる（形を直すときは、行の中身はそのまま） */
+function buildSheet(preview){
+  const old = W.editId ? load().find(x => x.id === W.editId) : null;
+  const first = old ? old.cols.find(c => c.first) : { id: uid(), name: ROWKIND[W.kind].first[0], type: ROWKIND[W.kind].first[1], first: true };
+  const cols = [first, ...W.cols.map(c => ({ id: c.id, name: c.name.trim(), type: c.type, opts: c.type === "pick" ? c.opts : "" })), ...W.calcs.map(k => ({ id: k.id, name: k.name.trim(), type: "calc", calc: { op: k.op, a: k.a, b: k.b } }))];
+  const live = new Set(cols.map(c => c.id)), aggs = {};
+  for(const [k, v] of Object.entries(W.aggs)) if(live.has(k) && v.length) aggs[k] = v;
+  return { id: old ? old.id : uid(), name: W.name.trim(), kind: W.kind, cols, aggs, rows: old ? old.rows : [], created: old ? old.created : Date.now(), updated: Date.now() };
+}
+
+/* ---------- 表の本体 ---------- */
+let curId = null;
+function calcVal(s, col, row){
+  const ca = s.cols.find(c => c.id === col.calc.a), cb = s.cols.find(c => c.id === col.calc.b);
+  const a = ca ? valOf(ca, row.c[ca.id]) : null, b = cb ? valOf(cb, row.c[cb.id]) : null;
+  if(a == null || b == null) return null;
+  return { sub: a - b, add: a + b, mul: a * b, div: b ? a / b * 100 : null }[col.calc.op];
+}
+const calcType = (s, col) => { if(col.calc.op === "div") return "pct"; const ca = s.cols.find(c => c.id === col.calc.a); return col.calc.op === "mul" ? "num" : ca ? ca.type : "num"; };
+const fmtCalc = (v, t) => v == null ? "" : t === "pct" ? `${Number(v.toFixed(1)).toLocaleString("ja-JP")}％` : fmtNum(v, t);
+function cellHtml(s, c, r, preview){
+  const v = r.c[c.id] ?? "", dis = preview ? " disabled" : "", at = `data-r="${r.id}" data-c="${c.id}"`;
+  if(c.type === "calc") return `<td class="calc">${fmtCalc(calcVal(s, c, r), calcType(s, c))}</td>`;
+  if(c.type === "check") return `<td><input type="checkbox" ${at}${v ? " checked" : ""}${dis}></td>`;
+  if(c.type === "pick") return `<td><select ${at}${dis}><option value=""></option>${c.opts.split(/[,、，]/).map(x => x.trim()).filter(Boolean).map(o => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}${v && !c.opts.split(/[,、，]/).map(x => x.trim()).includes(v) ? `<option selected>${esc(v)}</option>` : ""}</select></td>`;
+  if(c.type === "date") return `<td><input type="date" value="${esc(v)}" ${at}${dis}></td>`;
+  if(c.type === "month") return `<td><input type="month" value="${esc(v)}" ${at}${dis} placeholder="2026-04"></td>`;
+  if(c.type === "time") return `<td class="num"><input value="${esc(v)}" ${at} inputmode="numeric" placeholder="1:30"${dis}></td>`;
+  if(c.type === "num" || c.type === "yen") return `<td class="num"><input value="${esc(v)}" ${at} inputmode="decimal" placeholder="${c.type === "yen" ? "円" : ""}"${dis}></td>`;
+  return `<td><input value="${esc(v)}" ${at}${dis}></td>`;
+}
+function footHtml(s){
+  const n = s.rows.length;
+  return s.cols.map((c, i) => {
+    if(i === 0) return `<td>${n}件</td>`;
+    if(c.type === "check"){ const k = s.rows.filter(r => r.c[c.id]).length; return `<td><div>○ ${k}</div><div>${n ? Math.round(k / n * 100) : 0}％</div></td>`; }
+    if(c.type === "calc" && c.calc.op === "div"){ const ca = s.cols.find(x => x.id === c.calc.a), cb = s.cols.find(x => x.id === c.calc.b); let A = 0, B = 0; for(const r of s.rows){ const a = valOf(ca, r.c[ca.id]), b = valOf(cb, r.c[cb.id]); if(a != null && b != null){ A += a; B += b; } } return `<td><div>全体 ${B ? fmtCalc(A / B * 100, "pct") : "—"}</div></td>`; }
+    const ag = s.aggs?.[c.id]; if(!ag || !ag.length) return "<td></td>";
+    const t = c.type === "calc" ? calcType(s, c) : c.type;
+    const vals = s.rows.map(r => c.type === "calc" ? calcVal(s, c, r) : valOf(c, r.c[c.id])).filter(v => v != null && !isNaN(v));
+    const f = { sum: v => v.reduce((a, b) => a + b, 0), avg: v => v.reduce((a, b) => a + b, 0) / v.length, max: v => Math.max(...v), min: v => Math.min(...v) };
+    return `<td>${ag.map(k => `<div>${AGGS[k]} ${vals.length ? fmtCalc(f[k](vals), t) : "—"}</div>`).join("")}</td>`;
+  }).join("") + "<td></td>";
+}
+function tableHtml(s, preview){
+  const head = s.cols.map(c => `<th>${esc(c.name)}<small>${c.type === "calc" ? `計算：${esc(s.cols.find(x => x.id === c.calc.a)?.name)} ${OPS[c.calc.op][1]} ${esc(s.cols.find(x => x.id === c.calc.b)?.name)}` : TYPES[c.type].n}</small></th>`).join("") + "<th></th>";
+  const body = s.rows.map(r => `<tr data-row="${r.id}">${s.cols.map(c => cellHtml(s, c, r, preview)).join("")}<td class="del">${preview ? "" : `<button type="button" data-delrow="${r.id}" aria-label="この行を消す">×</button>`}</td></tr>`).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${s.cols.length + 1}" class="empty">まだ行がありません。「＋ 行を足す」から書いてね。</td></tr>`}</tbody><tfoot><tr>${footHtml(s)}</tr></tfoot></table>`;
+}
+function renderList(){
+  const list = load();
+  $("sheets").innerHTML = list.length ? list.map(s => `<button type="button" class="btn" data-open="${s.id}" aria-pressed="${s.id === curId}">${esc(s.name)} <span class="tag">${s.rows.length}行</span></button>`).join("") : '<p class="note" style="margin:0">まだ表がありません。「新しい表」で、コードくんの質問に答えてみてね。</p>';
+}
+function showSheet(id){
+  const s = load().find(x => x.id === id); if(!s){ curId = null; $("view").hidden = true; renderList(); return; }
+  curId = id; try{ localStorage.setItem(KEY + ".cur", id); }catch(_){}
+  $("vName").textContent = s.name; $("tableWrap").innerHTML = tableHtml(s, false); $("view").hidden = false; renderList();
+}
+function mutate(fn){ const list = load(), s = list.find(x => x.id === curId); if(!s) return null; fn(s); s.updated = Date.now(); saveAll(list); return s; }
+/* 書いたら：しまって、計算の列と下の段だけ描き直す（入力中の欄はそのまま） */
+function refreshCalc(s){
+  const tb = $("tableWrap").querySelector("tbody");
+  for(const r of s.rows){ const tr = tb.querySelector(`[data-row="${r.id}"]`); if(!tr) continue; s.cols.forEach((c, i) => { if(c.type === "calc") tr.children[i].textContent = fmtCalc(calcVal(s, c, r), calcType(s, c)); }); }
+  $("tableWrap").querySelector("tfoot tr").innerHTML = footHtml(s);
+}
+$("tableWrap").addEventListener("input", e => {
+  const t = e.target; if(!t.dataset.r) return;
+  const s = mutate(s => { const r = s.rows.find(x => x.id === t.dataset.r); if(r) r.c[t.dataset.c] = t.type === "checkbox" ? t.checked : t.value; });
+  if(s) refreshCalc(s);
+});
+$("tableWrap").addEventListener("click", e => {
+  const b = e.target.closest("[data-delrow]"); if(!b) return;
+  if(!confirm("この行を消す？")) return;
+  mutate(s => { s.rows = s.rows.filter(r => r.id !== b.dataset.delrow); }); showSheet(curId);
+});
+$("addRow").onclick = () => {
+  const s = mutate(s => { const f = s.cols[0], c = {}; const d = new Date();
+    if(f.type === "date") c[f.id] = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+    if(f.type === "month") c[f.id] = `${d.getFullYear()}-${z(d.getMonth() + 1)}`;
+    s.rows.push({ id: uid(), c }); });
+  if(!s) return; showSheet(curId);
+  const trs = $("tableWrap").querySelectorAll("tbody tr"), last = trs[trs.length - 1]; const inp = last?.querySelectorAll("input,select")[1] || last?.querySelector("input,select"); inp?.focus();
+};
+$("sortBtn").onclick = () => { mutate(s => { const f = s.cols[0]; s.rows.sort((a, b) => String(a.c[f.id] ?? "").localeCompare(String(b.c[f.id] ?? ""), "ja")); }); showSheet(curId); toast("左の列で並べかえました"); };
+$("editBtn").onclick = () => { const s = load().find(x => x.id === curId); if(s) wizStart(s); };
+$("delBtn").onclick = () => { const s = load().find(x => x.id === curId); if(!s) return; if(!confirm(`「${s.name}」を消す？（${s.rows.length}行）\n消すと戻せません。先にCSVで書き出しておくと安心。`)) return; saveAll(load().filter(x => x.id !== curId)); curId = null; $("view").hidden = true; renderList(); };
+$("newBtn").onclick = () => wizStart(null);
+$("sheets").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if(b){ $("wiz").hidden = true; $("wiz").innerHTML = ""; W = null; showSheet(b.dataset.open); } });
+function toast(m){ $("toast").textContent = m; setTimeout(() => $("toast").textContent = "", 2200); }
+
+/* ---------- CSV（Numbers・Excel で開ける。先頭にBOMをつけて文字化けを防ぐ） ---------- */
+const csvCell = v => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+$("csvBtn").onclick = async () => {
+  const s = load().find(x => x.id === curId); if(!s) return;
+  const lines = [s.cols.map(c => csvCell(c.name)).join(",")];
+  for(const r of s.rows) lines.push(s.cols.map(c => { if(c.type === "calc"){ const v = calcVal(s, c, r); return v == null ? "" : c.calc.op === "div" ? v.toFixed(1) : String(Number(v.toPrecision(12))); } if(c.type === "check") return r.c[c.id] ? "○" : ""; return csvCell(r.c[c.id]); }).join(","));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" }), name = `${s.name.replace(/[\\/:*?"<>|]/g, "_")}.csv`;
+  const f = new File([blob], name, { type: "text/csv" });
+  if(navigator.canShare && navigator.canShare({ files: [f] })){ try{ await navigator.share({ files: [f], title: s.name }); toast("渡しました"); return; }catch(e){ if(e.name === "AbortError") return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); toast("CSVを保存しました");
+};
+function parseCsv(t){
+  const rows = []; let row = [], cell = "", q = false;
+  for(let i = 0; i < t.length; i++){ const ch = t[i];
+    if(q){ if(ch === '"'){ if(t[i + 1] === '"'){ cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if(ch === '"') q = true; else if(ch === ","){ row.push(cell); cell = ""; } else if(ch === "\n" || ch === "\r"){ if(ch === "\r" && t[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; } else cell += ch; }
+  if(cell !== "" || row.length){ row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim() !== ""));
+}
+/* 読みこみ：中身を見て列の種類を当てる（数字・日付・時間・○×、それ以外は文字）。当てたあとで「形を直す」で変えられる */
+$("csvIn").addEventListener("change", async e => {
+  const file = e.target.files[0]; e.target.value = ""; if(!file) return;
+  let t = await file.text(); t = t.replace(/^﻿/, "");
+  const rows = parseCsv(t); if(rows.length < 1) return alert("中身が読めませんでした");
+  const head = rows[0], data = rows.slice(1), width = Math.max(...rows.map(r => r.length));
+  if(width > 40 || data.length > 5000) return alert("大きすぎます（列は40、行は5000まで）");
+  const guess = j => { const v = data.map(r => (r[j] ?? "").trim()).filter(Boolean); if(!v.length) return "text";
+    if(v.every(x => /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(x))) return "date";
+    if(v.every(x => /^\d{4}[-/]\d{1,2}$/.test(x))) return "month";
+    if(v.every(x => /^-?\d+:\d{2}$/.test(x))) return "time";
+    if(v.every(x => /^[○×◯✓✔xX]?$/.test(x))) return "check";
+    if(v.every(x => /^-?[\d,]+(\.\d+)?円?$/.test(x))) return v.some(x => x.includes("円")) ? "yen" : "num";
+    return "text"; };
+  const norm = (ty, x) => { x = (x ?? "").trim(); if(ty === "date"){ const [y, m, d] = x.split(/[-/]/); return x ? `${y}-${z(+m)}-${z(+d)}` : ""; } if(ty === "month"){ const [y, m] = x.split(/[-/]/); return x ? `${y}-${z(+m)}` : ""; } if(ty === "check") return /[○◯✓✔xX]/.test(x) && !/[×]/.test(x); if(ty === "num" || ty === "yen") return x.replace(/[,円]/g, ""); return x; };
+  const types = Array.from({ length: width }, (_, j) => guess(j));
+  const cols = types.map((ty, j) => ({ id: uid(), name: (head[j] || `列${j + 1}`).trim() || `列${j + 1}`, type: ty, opts: "", ...(j === 0 ? { first: true } : {}) }));
+  const kind = types[0] === "date" ? "day" : types[0] === "month" ? "month" : "person";
+  const s = { id: uid(), name: file.name.replace(/\.csv$/i, ""), kind, cols, aggs: {}, rows: data.map(r => ({ id: uid(), c: Object.fromEntries(cols.map((c, j) => [c.id, norm(c.type, r[j])])) })), created: Date.now(), updated: Date.now() };
+  cols.forEach(c => { if(NUMERIC(c.type)) s.aggs[c.id] = ["sum"]; });
+  if(!confirm(`「${s.name}」を読みこむ？\n${cols.length}列・${s.rows.length}行\n列の種類：${cols.map(c => `${c.name}＝${TYPES[c.type].n}`).join("、")}\n（読みこんだあと「形を直す」で変えられます）`)) return;
+  const list = load(); list.unshift(s); if(saveAll(list)) showSheet(s.id);
+});
+
+/* ---------- 手帳へ戻る ---------- */
+function goBack(){ try{ const r = document.referrer; if(r && new URL(r).origin === location.origin && history.length > 1){ history.back(); return; } }catch(_){} location.href = "./dashboard.html"; }
+$("goBack").onclick = goBack;
+renderList();
+try{ const c = localStorage.getItem(KEY + ".cur"); if(c && load().some(x => x.id === c)) showSheet(c); }catch(_){}
+</script>
+</body>
+</html>
