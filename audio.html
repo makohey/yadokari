@@ -22,7 +22,22 @@
   .beta{background:#2b2218;border:1px solid #5a4630;border-radius:12px;padding:8px 12px;font-size:12.5px;margin:8px 0;color:#e9d9c4}
   .beta b{color:var(--amber)}
   .grid{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:12px}
-  @media(max-width:760px){.grid{grid-template-columns:1fr}#nowCover{max-width:240px;margin:0 auto}}
+  @media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}#nowCover{max-width:240px;margin:0 auto}}
+  html,body{overflow-x:hidden}
+  .card{min-width:0}
+  /* たたんだ再生カード：小さな帯にして上に貼りつく */
+  .foldBtn{font:inherit;font-size:12.5px;font-weight:700;border:1px solid var(--line);background:#151215;color:var(--muted);border-radius:999px;padding:3px 12px;cursor:pointer;float:right;margin:-4px -4px 6px 6px}
+  .mini{display:none;align-items:center;gap:10px}
+  .mini .th{flex:0 0 auto;width:44px;height:44px;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#3b2440,#1e2a3a);display:flex;align-items:center;justify-content:center}
+  .mini .th img{width:100%;height:100%;object-fit:cover}
+  .mini .tx{flex:1;min-width:0}.mini .tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mini .tx small{color:var(--muted);font-size:11.5px;font-family:var(--mono)}
+  .mini button{font:inherit;flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:#151215;color:var(--ink);font-size:17px;cursor:pointer}
+  #nowCard.folded{position:sticky;top:max(6px,env(safe-area-inset-top));z-index:5;padding:8px 10px}
+  #nowCard.folded .full{display:none}
+  #nowCard.folded .mini{display:flex}
+  #nowCard.folded .foldBtn{margin:0 0 0 2px;float:none;width:auto;height:auto;border-radius:999px;font-size:12px;padding:6px 10px;white-space:nowrap}
+  details.beta summary{cursor:pointer;list-style:none}details.beta summary::-webkit-details-marker{display:none}
+  details.beta[open] summary{margin-bottom:4px}
   .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
   /* 再生中 */
   .cover{width:100%;aspect-ratio:1;border-radius:16px;background:linear-gradient(135deg,#3b2440,#1e2a3a);display:flex;align-items:center;justify-content:center;font-size:64px;overflow:hidden}
@@ -87,11 +102,14 @@
     <h1>🐚 音響<span>工房</span><span class="en">SOUND</span><span class="trial">試運転</span></h1>
     <button type="button" class="back" id="goBack">← 手帳へ戻る</button>
   </div>
-  <div class="beta"><b>⚠ 試運転中です。ご注意ください。</b>取りこんだ曲は、この端末の中にだけしまいます（ネットにはつながない）。<b>元の MP3 は消さずに、ファイルや iCloud に残しておいてください。</b>端末の空きが少ないときや、長く開かないときに、iPhone・iPad が中身を片づけることがあります。画面を消しても、ほかのアプリに切りかえても鳴りつづけるのを確かめています（ホーム画面のアイコンから開いたヤドカリで）。もし止まる機種があれば、Safari で開いてみてね。</div>
+  <details class="beta" id="betaBox" open><summary><b>⚠ 試運転中です。ご注意ください。</b><span class="note" style="color:#c9b59c">（押すとたたむ・ひらく）</span></summary>取りこんだ曲は、この端末の中にだけしまいます（ネットにはつながない）。<b>元の MP3 は消さずに、ファイルや iCloud に残しておいてください。</b>端末の空きが少ないときや、長く開かないときに、iPhone・iPad が中身を片づけることがあります。画面を消しても、ほかのアプリに切りかえても鳴りつづけるのを確かめています（ホーム画面のアイコンから開いたヤドカリで）。もし止まる機種があれば、Safari で開いてみてね。</details>
 
   <div class="grid">
     <!-- 再生中 -->
     <div class="card" id="nowCard">
+      <div class="mini"><div class="th" id="miniCover">🐚</div><div class="tx"><b id="miniT">—</b><small id="miniTime">0:00</small></div>
+        <button type="button" id="mPlay" aria-label="再生">▶</button><button type="button" id="mNext" aria-label="次の曲">⏭</button><button type="button" class="foldBtn" data-fold aria-label="ひらく">▾ ひらく</button></div>
+      <div class="full"><button type="button" class="foldBtn" data-fold>▴ たたむ</button>
       <div class="cover" id="nowCover">🐚</div>
       <p class="nowT" id="nowT">まだ曲がありません</p>
       <p class="nowA" id="nowA">「＋ 曲を取りこむ」から MP3 を選んでね</p>
@@ -112,6 +130,7 @@
       </div>
       <p class="note" id="modeNote" style="text-align:center;margin:6px 0 0"></p>
       <p class="note" id="abNote" style="text-align:center;margin:2px 0 0;color:var(--amber)"></p>
+      </div>
     </div>
 
     <!-- ライブラリ -->
@@ -405,7 +424,16 @@ function selBar(inAlbum){
     <button type="button" class="btn ng" data-seldel${sel.size ? "" : " disabled"}>えらんだ曲を消す</button><button type="button" class="btn" data-seloff>やめる</button></div></div>`;
   return "";
 }
-function renderPlay(){ $("bPlay").textContent = au.paused ? "▶" : "⏸"; $("bPlay").setAttribute("aria-label", au.paused ? "再生" : "一時停止"); }
+function renderPlay(){ $("mPlay").textContent = $("bPlay").textContent = au.paused ? "▶" : "⏸"; $("bPlay").setAttribute("aria-label", au.paused ? "再生" : "一時停止"); }
+/* たたむ・ひらく（覚えておく） */
+let folded = false; try{ folded = localStorage.getItem("yadokari.audio.fold") === "1"; }catch(_){}
+const applyFold = () => $("nowCard").classList.toggle("folded", folded);
+document.querySelectorAll("[data-fold]").forEach(b => b.onclick = () => { folded = !folded; try{ localStorage.setItem("yadokari.audio.fold", folded ? "1" : "0"); }catch(_){} applyFold(); });
+$("mPlay").onclick = () => $("bPlay").click(); $("mNext").onclick = () => step(1, false);
+try{ if(localStorage.getItem("yadokari.audio.beta") === "0") $("betaBox").open = false; }catch(_){}
+$("betaBox").addEventListener("toggle", () => { try{ localStorage.setItem("yadokari.audio.beta", $("betaBox").open ? "1" : "0"); }catch(_){} });
+au.addEventListener("timeupdate", () => { $("miniTime").textContent = `${mmss(au.currentTime)} / ${mmss(au.duration)}`; });
+applyFold();
 function renderNow(){
   const s = cur();
   $("bShuf").classList.toggle("on", shuffle); $("bRep").classList.toggle("on", repeat !== "off");
@@ -415,6 +443,7 @@ function renderNow(){
   if(!s){ if(SONGS.length){ $("nowT").textContent = "曲をえらんでね"; $("nowA").textContent = `一覧の曲を押すか、▶ でぜんぶ聴けます（${SONGS.length}曲）`; } renderPlay(); return; }
   const art = coverOf(s);
   $("nowCover").innerHTML = art ? `<img src="${imgUrl(art)}" alt="">` : "🐚";
+  $("miniCover").innerHTML = art ? `<img src="${imgUrl(art)}" alt="">` : "🐚"; $("miniT").textContent = s.title;
   $("nowT").textContent = s.title; $("nowA").textContent = [s.artist, albumOf(s)?.name].filter(Boolean).join(" ・ ") || "　";
   renderPlay(); if(tab === "lyrics") render();
 }
