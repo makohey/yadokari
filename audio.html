@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141214">
 <title>音響工房（ヤドカリ・試運転）</title>
-<!-- 音響工房：ヤドカリの別ページ（試運転）。自分の MP3 を取りこんで、アルバムにして聴く。
+<!-- 音響工房：ヤドカリの別ページ（試運転）。自分の曲（MP3・M4A・WAV・MP4）を取りこんで、アルバムにして聴く。
      外にはつながない。曲はこの端末の中（IndexedDB：yadokari-audio）にだけしまう。
      音はふつうの audio で鳴らす（画面を消しても鳴りやすいように、音をいじる仕組みは通さない） -->
 <style>
@@ -107,7 +107,7 @@
           <button type="button" class="tab" data-tab="albums" aria-selected="false">アルバム</button>
           <button type="button" class="tab" data-tab="lyrics" aria-selected="false">歌詞</button>
         </div>
-        <label class="btn main file">＋ 曲を取りこむ<input type="file" id="fileIn" accept="audio/*,.mp3,.m4a,.wav,.aac" multiple></label>
+        <label class="btn main file">＋ 曲を取りこむ<input type="file" id="fileIn" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.mp4" multiple></label>
       </div>
       <p class="toast" id="toast" style="margin:6px 0 0"></p>
       <div id="pane"></div>
@@ -147,7 +147,7 @@ function dec(enc, bytes){
 }
 /* 文字の終わり（0）を探す。UTF-16 は 0 が2つ並んだところ */
 function term(enc, b, from){ if(enc === 1 || enc === 2){ for(let i = from; i + 1 < b.length; i += 2) if(b[i] === 0 && b[i + 1] === 0) return [i, i + 2]; return [b.length, b.length]; } const i = b.indexOf(0, from); return i < 0 ? [b.length, b.length] : [i, i + 1]; }
-async function readTags(file){
+async function readId3(file){
   const out = {};
   try{
     const h = new Uint8Array(await file.slice(0, 10).arrayBuffer());
@@ -177,6 +177,68 @@ async function readTags(file){
   }catch(_){}
   return out;
 }
+/* ---------- M4A・MP4 の名札（moov ＞ udta ＞ meta ＞ ilst） ---------- */
+const u32 = (b, i) => (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
+const typ = (b, i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+async function readMp4(file){
+  const out = {};
+  try{
+    /* いちばん外の箱をたどって moov を探す（後ろにあることもある） */
+    let pos = 0, moov = null;
+    while(pos + 8 <= file.size){
+      const h = new Uint8Array(await file.slice(pos, pos + 16).arrayBuffer());
+      let size = u32(h, 0), head = 8; const t = typ(h, 4);
+      if(size === 1){ size = u32(h, 8) * 4294967296 + u32(h, 12); head = 16; } else if(size === 0) size = file.size - pos;
+      if(size < 8) break;
+      if(t === "moov"){ if(size > 40e6) return out; moov = new Uint8Array(await file.slice(pos + head, pos + size).arrayBuffer()); break; }
+      pos += size;
+    }
+    if(!moov) return out;
+    /* 箱の中から名前の箱を探す */
+    const kids = (b, from, to) => { const r = []; let i = from; while(i + 8 <= to){ const sz = u32(b, i); if(sz < 8 || i + sz > to) break; r.push([typ(b, i + 4), i + 8, i + sz]); i += sz; } return r; };
+    const find = (b, from, to, name) => kids(b, from, to).find(k => k[0] === name);
+    const udta = find(moov, 0, moov.length, "udta"); if(!udta) return out;
+    const meta = find(moov, udta[1], udta[2], "meta"); if(!meta) return out;
+    const ilst = find(moov, meta[1] + 4, meta[2], "ilst") || find(moov, meta[1], meta[2], "ilst"); if(!ilst) return out;
+    for(const [name, a, z] of kids(moov, ilst[1], ilst[2])){
+      const d = find(moov, a, z, "data"); if(!d) continue;
+      const kind = u32(moov, d[1]) & 0xFFFFFF, body = moov.subarray(d[1] + 8, d[2]);
+      const text = () => new TextDecoder("utf-8").decode(body).trim();
+      if(name === "\u00A9nam") out.title = text();
+      else if(name === "\u00A9ART" || (name === "aART" && !out.artist)) out.artist = text();
+      else if(name === "\u00A9alb") out.album = text();
+      else if(name === "\u00A9lyr") out.lyrics = text();
+      else if(name === "covr" && !out.cover) out.cover = new Blob([body.slice()], { type: kind === 14 ? "image/png" : "image/jpeg" });
+    }
+  }catch(_){}
+  return out;
+}
+/* ---------- WAV の名札（LIST INFO、または中に入った ID3） ---------- */
+async function readWav(file){
+  const out = {};
+  try{
+    let pos = 12;
+    while(pos + 8 <= file.size){
+      const h = new Uint8Array(await file.slice(pos, pos + 8).arrayBuffer()), t = typ(h, 0), size = h[4] | h[5] << 8 | h[6] << 16 | h[7] << 24;
+      if(size < 0) break;
+      if((t === "id3 " || t === "ID3 ") && size < 30e6){ Object.assign(out, await readId3(file.slice(pos + 8, pos + 8 + size))); }
+      if(t === "LIST" && size < 1e6){
+        const b = new Uint8Array(await file.slice(pos + 8, pos + 8 + size).arrayBuffer());
+        if(typ(b, 0) === "INFO"){ let i = 4; while(i + 8 <= b.length){ const id = typ(b, i), n = b[i + 4] | b[i + 5] << 8 | b[i + 6] << 16 | b[i + 7] << 24; const v = new TextDecoder("utf-8").decode(b.subarray(i + 8, i + 8 + n)).replace(/\0+$/, "").trim();
+          if(id === "INAM" && !out.title) out.title = v; if(id === "IART" && !out.artist) out.artist = v; if(id === "IPRD" && !out.album) out.album = v; i += 8 + n + (n & 1); } }
+      }
+      pos += 8 + size + (size & 1);
+    }
+  }catch(_){}
+  return out;
+}
+/* 中身の頭を見て、どの形か決める（拡張子より確か） */
+async function readTags(file){
+  const h = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if(typ(h, 4) === "ftyp") return { ...(await readMp4(file)), kind: /video/.test(file.type) || /\.mp4$/i.test(file.name || "") ? "MP4" : "M4A" };
+  if(typ(h, 0) === "RIFF" && typ(h, 8) === "WAVE") return { ...(await readWav(file)), kind: "WAV" };
+  return { ...(await readId3(file)), kind: "MP3" };
+}
 const durOf = blob => new Promise(res => { const a = new Audio(), u = URL.createObjectURL(blob); const done = v => { URL.revokeObjectURL(u); res(v); }; a.preload = "metadata"; a.onloadedmetadata = () => done(isFinite(a.duration) ? a.duration : 0); a.onerror = () => done(0); setTimeout(() => done(0), 8000); a.src = u; });
 
 /* ---------- 曲とアルバム（中身はメモリにも持つ） ---------- */
@@ -192,6 +254,8 @@ const coverOf = s => s.cover || (albumOf(s) && albumOf(s).cover) || null;
 $("fileIn").addEventListener("change", async e => {
   const files = [...e.target.files]; e.target.value = ""; if(!files.length) return;
   try{ navigator.storage?.persist?.(); }catch(_){}
+  const big = files.filter(f => f.size > 60 * 1048576);
+  if(big.length && !confirm(`大きいファイルがあります（${big.map(f => `${f.name}：${Math.round(f.size / 1048576)}MB`).join("、")}）。\nWAV や動画は MP3 の何倍も場所を使います。このまま取りこむ？`)) return;
   let n = 0;
   for(const f of files){
     toast(`取りこみ中… ${n + 1} / ${files.length}`);
@@ -199,7 +263,7 @@ $("fileIn").addEventListener("change", async e => {
     let album = null;
     if(t.album){ album = ALBUMS.find(a => a.name === t.album); if(!album){ album = { id: uid(), name: t.album, created: Date.now(), cover: null }; ALBUMS.push(album); await putAlbum(album); } }
     const s = { id: uid(), title: t.title || f.name.replace(/\.[^.]+$/, ""), artist: t.artist || "", album: album ? album.id : null, lyrics: t.lyrics || "", cover: t.cover || null,
-      file: f, type: f.type || "audio/mpeg", size: f.size, dur, added: Date.now() + n, plays: 0, fav: false, ord: album ? albumSongs(album).length : null };
+      file: f, type: f.type || { M4A: "audio/mp4", MP4: "video/mp4", WAV: "audio/wav" }[t.kind] || "audio/mpeg", kind: t.kind, size: f.size, dur, added: Date.now() + n, plays: 0, fav: false, ord: album ? albumSongs(album).length : null };
     try{ await putSong(s); SONGS.unshift(s); n++; }catch(err){ alert(`「${f.name}」をしまえませんでした（端末の空きが足りないかも）`); break; }
   }
   toast(`${n}曲 取りこみました`); render(); renderNow(); storeInfo();
@@ -275,7 +339,7 @@ function songRow(s, inAlbum){
   const art = coverOf(s), isCur = cur()?.id === s.id;
   let h = `<div class="song${isCur ? " cur" : ""}" data-play="${s.id}">
     <div class="th">${art ? `<img src="${imgUrl(art)}" alt="" loading="lazy">` : "♪"}</div>
-    <div class="tx"><b>${isCur && !au.paused ? "▶ " : ""}${esc(s.title)}${s.fav ? " ♥" : ""}</b><small>${mmss(s.dur)}${s.artist ? "　" + esc(s.artist) : ""}${!inAlbum && albumOf(s) ? `<span class="pill">${esc(albumOf(s).name)}</span>` : ""}</small></div>
+    <div class="tx"><b>${isCur && !au.paused ? "▶ " : ""}${esc(s.title)}${s.fav ? " ♥" : ""}</b><small>${mmss(s.dur)}${s.kind && s.kind !== "MP3" ? ` <span class="pill" style="border-color:#4a4a5a;color:#b9b9d0">${s.kind}</span>` : ""}${s.artist ? "　" + esc(s.artist) : ""}${!inAlbum && albumOf(s) ? `<span class="pill">${esc(albumOf(s).name)}</span>` : ""}</small></div>
     ${inAlbum ? `<button type="button" class="more" data-up="${s.id}" aria-label="上へ">↑</button>` : ""}
     <button type="button" class="more" data-more="${s.id}" aria-label="直す">⋯</button></div>`;
   if(openEdit === s.id) h += `<div class="edit" data-edit="${s.id}">
