@@ -35,7 +35,9 @@
   .ctl button{font:inherit;width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:#151215;color:var(--ink);font-size:20px;cursor:pointer;touch-action:manipulation}
   .ctl button.big{width:70px;height:70px;font-size:28px;background:radial-gradient(circle at 35% 30%,#4a4248,#1b171b);border-color:#5a5058}
   .ctl button.on{color:var(--pink);border-color:var(--pink)}
-  .ctl small{position:absolute;font-size:9px}
+  .ctl2{display:flex;justify-content:space-between;gap:6px;margin-top:10px}
+  .ctl2 button{font:inherit;flex:1;font-size:13.5px;font-weight:700;padding:7px 0;border-radius:12px;border:1px solid var(--line);background:#151215;color:var(--ink);cursor:pointer;font-family:var(--mono);touch-action:manipulation}
+  .ctl2 button.on{color:var(--amber);border-color:var(--amber)}
   /* タブとリスト */
   .tabs{display:flex;gap:6px;flex-wrap:wrap}
   .tab{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--line);background:#151215;color:var(--muted);border-radius:12px;padding:6px 14px;cursor:pointer}
@@ -96,7 +98,15 @@
         <button type="button" id="bNext" aria-label="次の曲">⏭</button>
         <button type="button" id="bRep" aria-label="くりかえし" title="くりかえし">🔁</button>
       </div>
+      <div class="ctl2">
+        <button type="button" id="bBack" aria-label="10秒もどる">↺10</button>
+        <button type="button" id="bRate" aria-label="速さ" title="速さ">1.0×</button>
+        <button type="button" id="bAB" aria-label="区間リピート" title="区間リピート">A-B</button>
+        <button type="button" id="bFwd" aria-label="10秒すすむ">10↻</button>
+        <button type="button" id="bMark" aria-label="しおり" title="しおり（曲ごとに続きから）">🔖</button>
+      </div>
       <p class="note" id="modeNote" style="text-align:center;margin:6px 0 0"></p>
+      <p class="note" id="abNote" style="text-align:center;margin:2px 0 0;color:var(--amber)"></p>
     </div>
 
     <!-- ライブラリ -->
@@ -273,7 +283,25 @@ $("fileIn").addEventListener("change", async e => {
 const au = $("au");
 let queue = [], qi = -1, shuffle = false, repeat = "all", curUrl = "";
 try{ const p = JSON.parse(localStorage.getItem("yadokari.audio.mode") || "{}"); shuffle = !!p.shuffle; repeat = p.repeat || "all"; }catch(_){}
-const saveMode = () => { try{ localStorage.setItem("yadokari.audio.mode", JSON.stringify({ shuffle, repeat })); }catch(_){} };
+let rate = 1, mark = false;
+try{ const p = JSON.parse(localStorage.getItem("yadokari.audio.mode") || "{}"); rate = p.rate || 1; mark = !!p.mark; }catch(_){}
+const saveMode = () => { try{ localStorage.setItem("yadokari.audio.mode", JSON.stringify({ shuffle, repeat, rate, mark })); }catch(_){} };
+/* 聴いた位置・回数は軽い棚（localStorage）へ。曲そのもの（重い）を書き直さないため */
+const LS = { get(k){ try{ return JSON.parse(localStorage.getItem(k) || "{}"); }catch(_){ return {}; } }, set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(_){} } };
+let lastSave = 0, loadedId = null; /* loadedId：いま audio に入っている曲（次の曲へ移る前の位置をしまうため） */
+function savePos(force){
+  const s = SONGS.find(x => x.id === loadedId); if(!s || !isFinite(au.currentTime)) return;
+  if(!force && Date.now() - lastSave < 4000) return; lastSave = Date.now();
+  const t = au.currentTime, d = au.duration || s.dur || 0;
+  LS.set("yadokari.audio.last", { id: s.id, t: Math.floor(t), q: queue });
+  const pos = LS.get("yadokari.audio.pos");
+  if(t > 5 && (!d || t < d - 5)) pos[s.id] = Math.floor(t); else delete pos[s.id];
+  LS.set("yadokari.audio.pos", pos);
+}
+/* 区間リピート（A-B）：1回目で A、2回目で B、3回目でやめる */
+let A = null, B = null;
+function abReset(){ A = B = null; renderAB(); }
+function renderAB(){ $("bAB").classList.toggle("on", A != null); $("bAB").textContent = A == null ? "A-B" : B == null ? "A-…" : "A⇄B"; $("abNote").textContent = A == null ? "" : B == null ? `A ${mmss(A)} から（もう一度押すと B）` : `${mmss(A)} 〜 ${mmss(B)} をくりかえし中（もう一度押すとやめる）`; }
 const cur = () => SONGS.find(s => s.id === queue[qi]);
 function playList(ids, startId){
   if(!ids.length) return;
@@ -282,12 +310,17 @@ function playList(ids, startId){
   else qi = Math.max(0, queue.indexOf(startId ?? ids[0]));
   load(true);
 }
-function load(autoplay){
+function load(autoplay, startAt){
   const s = cur(); if(!s) return;
+  savePos(true); abReset();
   if(curUrl) URL.revokeObjectURL(curUrl);
-  curUrl = URL.createObjectURL(s.file); au.src = curUrl;
+  curUrl = URL.createObjectURL(s.file); au.src = curUrl; loadedId = s.id;
+  au.defaultPlaybackRate = au.playbackRate = rate; try{ au.preservesPitch = true; }catch(_){}
+  /* しおり：曲ごとに、前に止めたところから */
+  const at = startAt ?? (mark ? LS.get("yadokari.audio.pos")[s.id] : null);
+  if(at > 0) au.addEventListener("loadedmetadata", () => { try{ au.currentTime = at; }catch(_){} if(startAt == null) toast(`🔖 しおりの ${mmss(at)} から`); }, { once: true });
   if(autoplay) au.play().catch(() => {});
-  s.plays = (s.plays || 0) + 1; putSong(s).catch(() => {});
+  const st = LS.get("yadokari.audio.plays"); st[s.id] = (st[s.id] || 0) + 1; LS.set("yadokari.audio.plays", st);
   renderNow(); render();
   if("mediaSession" in navigator){
     const art = coverOf(s);
@@ -303,10 +336,20 @@ function step(d, auto){
   if(n < 0) n = queue.length - 1;
   qi = n; load(true);
 }
-au.addEventListener("ended", () => step(1, true));
+au.addEventListener("ended", () => { if(A != null && B == null){ au.currentTime = A; au.play().catch(() => {}); return; } const pos = LS.get("yadokari.audio.pos"); delete pos[loadedId]; LS.set("yadokari.audio.pos", pos); lastSave = Date.now(); step(1, true); });
+au.addEventListener("pause", () => savePos(true));
+document.addEventListener("visibilitychange", () => { if(document.hidden) savePos(true); });
+window.addEventListener("pagehide", () => savePos(true));
+const jump = d => { if(!cur()) return; au.currentTime = Math.max(0, Math.min((au.duration || 0) - 0.5, au.currentTime + d)); };
+$("bBack").onclick = () => jump(-10);
+$("bFwd").onclick = () => jump(10);
+const RATES = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
+$("bRate").onclick = () => { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; au.defaultPlaybackRate = au.playbackRate = rate; saveMode(); renderNow(); };
+$("bAB").onclick = () => { if(!cur()) return; if(A == null){ A = au.currentTime; } else if(B == null){ if(au.currentTime <= A + 0.5){ toast("B は A より後ろで押してね"); return; } B = au.currentTime; au.currentTime = A; } else { A = B = null; } renderAB(); };
+$("bMark").onclick = () => { mark = !mark; saveMode(); renderNow(); toast(mark ? "🔖 しおり：曲ごとに、前に止めたところから始めます" : "しおりをやめました（いつも頭から）"); };
 au.addEventListener("play", renderPlay); au.addEventListener("pause", renderPlay);
 au.addEventListener("loadedmetadata", () => { const s = cur(); if(s && isFinite(au.duration) && Math.abs((s.dur || 0) - au.duration) > 1){ s.dur = au.duration; putSong(s).catch(() => {}); } $("tDur").textContent = mmss(au.duration); });
-au.addEventListener("timeupdate", () => { if(seeking) return; $("tCur").textContent = mmss(au.currentTime); $("seek").value = au.duration ? Math.round(au.currentTime / au.duration * 1000) : 0; });
+au.addEventListener("timeupdate", () => { if(A != null && B != null && au.currentTime >= B) au.currentTime = A; savePos(false); if(seeking) return; $("tCur").textContent = mmss(au.currentTime); $("seek").value = au.duration ? Math.round(au.currentTime / au.duration * 1000) : 0; });
 let seeking = false;
 $("seek").addEventListener("input", () => { seeking = true; $("tCur").textContent = mmss($("seek").value / 1000 * (au.duration || 0)); });
 $("seek").addEventListener("change", () => { if(au.duration) au.currentTime = $("seek").value / 1000 * au.duration; seeking = false; });
@@ -318,7 +361,7 @@ $("bRep").onclick = () => { repeat = { all: "one", one: "off", off: "all" }[repe
 if("mediaSession" in navigator){
   const ms = navigator.mediaSession;
   [["play", () => au.play()], ["pause", () => au.pause()], ["nexttrack", () => step(1, false)], ["previoustrack", () => step(-1, false)],
-   ["seekto", d => { if(d.seekTime != null) au.currentTime = d.seekTime; }]].forEach(([k, f]) => { try{ ms.setActionHandler(k, f); }catch(_){} });
+   ["seekto", d => { if(d.seekTime != null) au.currentTime = d.seekTime; }], ["seekbackward", () => jump(-10)], ["seekforward", () => jump(10)]].forEach(([k, f]) => { try{ ms.setActionHandler(k, f); }catch(_){} });
 }
 
 /* ---------- 画面 ---------- */
@@ -328,6 +371,7 @@ function renderNow(){
   const s = cur();
   $("bShuf").classList.toggle("on", shuffle); $("bRep").classList.toggle("on", repeat !== "off");
   $("bRep").textContent = repeat === "one" ? "🔂" : "🔁";
+  $("bRate").textContent = rate === 1 ? "1.0×" : `${rate}×`; $("bRate").classList.toggle("on", rate !== 1); $("bMark").classList.toggle("on", mark);
   $("modeNote").textContent = `${shuffle ? "シャッフル" : "順番どおり"}・${{ all: "ぜんぶくりかえす", one: "1曲くりかえす", off: "くりかえさない" }[repeat]}`;
   if(!s){ if(SONGS.length){ $("nowT").textContent = "曲をえらんでね"; $("nowA").textContent = `一覧の曲を押すか、▶ でぜんぶ聴けます（${SONGS.length}曲）`; } renderPlay(); return; }
   const art = coverOf(s);
@@ -419,7 +463,11 @@ async function storeInfo(){
 /* ---------- 手帳へ戻る ---------- */
 function goBack(){ try{ const r = document.referrer; if(r && new URL(r).origin === location.origin && history.length > 1){ history.back(); return; } }catch(_){} location.href = "./dashboard.html"; }
 $("goBack").onclick = goBack;
-loadAll().then(() => { render(); renderNow(); storeInfo(); }).catch(err => { $("pane").innerHTML = `<p class="empty">しまう場所が開けませんでした（${esc(err?.message || err)}）。Safari のプライベートブラウズでは使えないことがあります。</p>`; });
+loadAll().then(() => {
+  /* 前回の続き：最後に聴いていた曲を、止めたところで待たせておく（勝手には鳴らさない） */
+  const L = LS.get("yadokari.audio.last");
+  if(L.id && SONGS.some(s => s.id === L.id)){ queue = (Array.isArray(L.q) ? L.q : []).filter(id => SONGS.some(s => s.id === id)); if(!queue.includes(L.id)) queue = [L.id]; qi = queue.indexOf(L.id); load(false, L.t || 0); }
+  render(); renderNow(); storeInfo(); }).catch(err => { $("pane").innerHTML = `<p class="empty">しまう場所が開けませんでした（${esc(err?.message || err)}）。Safari のプライベートブラウズでは使えないことがあります。</p>`; });
 </script>
 </body>
 </html>
