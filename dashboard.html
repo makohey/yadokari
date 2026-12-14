@@ -329,6 +329,7 @@
     <a class="cipherLine" href="./cipher.html">🔐 暗号工房<span class="en">Cipher</span></a>
     <a class="cipherLine" href="./calc.html">🧮 計算工房<span class="en">Calc</span></a>
     <a class="cipherLine" href="./sheet.html">📊 表工房<span class="en">試運転</span></a>
+    <a class="cipherLine" href="./audio.html">🐚 音響工房<span class="en">試運転</span></a>
     <a class="cipherLine" href="./qr.html"><span class="qrIco" aria-hidden="true"></span>QR工房<span class="en">QR</span></a>
     <span class="cipherLine off" aria-disabled="true" title="リフィル工房はいま準備中">🖨 リフィル工房<span class="en">準備中</span></span>
   </div>
@@ -460,7 +461,7 @@
     <div id="sOut"></div>
   </div>
 </div>
-<script src="./plan-core.js?v=20261208b"></script>
+<script src="./plan-core.js?v=20261214a"></script>
 <script>
 (() => {
 "use strict";
@@ -1182,7 +1183,7 @@ function loadMod(id) {
   modLoading[id] = true;
   const s = document.createElement("script"); s.src = `./mod-${id}.js?v=${APP_VER_MODS}`; s.onload = () => renderMods(); s.onerror = () => { modLoading[id] = false; }; document.head.appendChild(s);
 }
-const APP_VER_MODS = "20261208b";
+const APP_VER_MODS = "20261214a";
 function renderMods() {
   const on = getMods(), area = $("modsArea"); $("modsCard").hidden = !on.length;
   for (const id of on) {
@@ -1475,7 +1476,7 @@ render();
 <!-- 新しい版の知らせ（版を上げるときは version.json とこの APP_VER を同じにする） -->
 <script>
 (() => {
-  const APP_VER = "20261208b";
+  const APP_VER = "20261214a";
   let shown = false;
   const check = () => {
     if (shown || !navigator.onLine) return;
