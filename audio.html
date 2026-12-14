@@ -58,6 +58,11 @@
   .song .tx small{color:var(--muted);font-size:12px}
   .song .more{flex:0 0 auto;font:inherit;border:0;background:none;color:var(--muted);font-size:20px;padding:4px 8px;cursor:pointer}
   .pill{font-size:10.5px;border:1px solid #5a3a4c;color:#f3a8c8;border-radius:999px;padding:0 6px;margin-left:4px}
+  .selbar{position:sticky;top:0;z-index:2;background:#2b2218;border:1px solid #5a4630;border-radius:12px;padding:8px 10px;margin-top:8px;font-size:13.5px}
+  .song .ck{flex:0 0 auto;width:24px;height:24px;border-radius:7px;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;font-size:15px;color:#1a1418}
+  .song.on .ck{background:var(--amber);border-color:var(--amber)}
+  .song.on{background:#2b2218}
+  .btn:disabled,select:disabled{opacity:.4}
   .edit{background:#151215;border:1px solid var(--line);border-radius:12px;padding:10px;margin:4px 0 8px}
   .edit label{display:block;font-size:12px;color:var(--muted);margin-top:6px}
   input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink);background:#0f0d0f;border:1px solid var(--line);border-radius:10px;padding:6px 9px;width:100%;min-width:0}
@@ -136,12 +141,20 @@ function toast(m){ $("toast").textContent = m; clearTimeout(toast.t); toast.t = 
 
 /* ---------- しまう場所（IndexedDB） ---------- */
 let dbp;
-const db = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open("yadokari-audio", 1);
-  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore("songs", { keyPath: "id" }); d.createObjectStore("albums", { keyPath: "id" }); };
+/* songs：取りこんだときの記録（曲の中身つき。重いので一度しか書かない）
+   meta：あとから直したところ（曲名・アルバム・歌詞など。軽い）
+   blobs：あとから選んだジャケット（c:曲id ／ a:アルバムid）
+   albums：アルバムの名前など（絵は blobs へ） */
+const db = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open("yadokari-audio", 2);
+  r.onupgradeneeded = () => { const d = r.result; for(const n of ["songs", "albums", "meta", "blobs"]) if(!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: "id" }); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 async function idb(store, mode, fn){ const d = await db(); return new Promise((res, rej) => { const t = d.transaction(store, mode), q = fn(t.objectStore(store)); t.oncomplete = () => res(q && "result" in q ? q.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); }
-const putSong = s => idb("songs", "readwrite", st => st.put(s));
-const putAlbum = a => idb("albums", "readwrite", st => st.put(a));
+const META = ["title", "artist", "album", "lyrics", "fav", "ord", "dur", "kind", "src"];
+const putSong = s => idb("meta", "readwrite", st => st.put(Object.fromEntries([["id", s.id], ...META.map(k => [k, s[k] ?? null])])));
+const addSong = async s => { await idb("songs", "readwrite", st => st.put(s)); await putSong(s); };
+const putAlbum = a => idb("albums", "readwrite", st => st.put({ id: a.id, name: a.name, created: a.created }));
+const putBlob = (id, blob) => idb("blobs", "readwrite", st => st.put({ id, blob }));
+async function delSongs(ids){ const d = await db(); await new Promise((res, rej) => { const t = d.transaction(["songs", "meta", "blobs"], "readwrite"); for(const id of ids){ t.objectStore("songs").delete(id); t.objectStore("meta").delete(id); t.objectStore("blobs").delete("c:" + id); } t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 
 /* ---------- MP3 の中の名札（ID3）を読む：曲名・アーティスト・アルバム名・ジャケット・歌詞 ---------- */
 const syncsafe = (b, i) => (b[i] & 127) << 21 | (b[i + 1] & 127) << 14 | (b[i + 2] & 127) << 7 | (b[i + 3] & 127);
@@ -253,7 +266,15 @@ const durOf = blob => new Promise(res => { const a = new Audio(), u = URL.create
 
 /* ---------- 曲とアルバム（中身はメモリにも持つ） ---------- */
 let SONGS = [], ALBUMS = [];
-async function loadAll(){ SONGS = (await idb("songs", "readonly", s => s.getAll())) || []; ALBUMS = (await idb("albums", "readonly", s => s.getAll())) || []; SONGS.sort((a, b) => b.added - a.added); ALBUMS.sort((a, b) => a.created - b.created); }
+async function loadAll(){
+  const [songs, metas, blobs, albums] = await Promise.all(["songs", "meta", "blobs", "albums"].map(n => idb(n, "readonly", s => s.getAll())));
+  const M = new Map((metas || []).map(m => [m.id, m])), Bl = new Map((blobs || []).map(b => [b.id, b.blob]));
+  SONGS = (songs || []).map(r => { const m = M.get(r.id) || {}, x = { ...r }; for(const k of META) if(m[k] !== undefined && m[k] !== null || (k in m && (k === "album" || k === "ord"))) x[k] = m[k]; if(Bl.get("c:" + r.id)) x.cover = Bl.get("c:" + r.id); return x; });
+  ALBUMS = (albums || []).map(a => ({ ...a, cover: Bl.get("a:" + a.id) || a.cover || null }));
+  SONGS.sort((a, b) => b.added - a.added); ALBUMS.sort((a, b) => a.created - b.created);
+  /* 前の形でアルバムに直接しまっていた絵は、絵の棚へ移しておく */
+  for(const a of albums || []) if(a.cover && !Bl.get("a:" + a.id)) putBlob("a:" + a.id, a.cover).catch(() => {});
+}
 const urls = new Map(); /* 画像の住所は使い回す */
 const imgUrl = blob => { if(!blob) return ""; if(!urls.has(blob)) urls.set(blob, URL.createObjectURL(blob)); return urls.get(blob); };
 const albumOf = s => ALBUMS.find(a => a.id === s.album);
@@ -266,17 +287,24 @@ $("fileIn").addEventListener("change", async e => {
   try{ navigator.storage?.persist?.(); }catch(_){}
   const big = files.filter(f => f.size > 60 * 1048576);
   if(big.length && !confirm(`大きいファイルがあります（${big.map(f => `${f.name}：${Math.round(f.size / 1048576)}MB`).join("、")}）。\nWAV や動画は MP3 の何倍も場所を使います。このまま取りこむ？`)) return;
-  let n = 0;
+  let n = 0, dup = 0;
+  /* いまアルバムを開いているなら、そのアルバムに入れる */
+  const into = tab === "albums" && openAlbum ? ALBUMS.find(a => a.id === openAlbum) : null;
   for(const f of files){
-    toast(`取りこみ中… ${n + 1} / ${files.length}`);
-    const t = await readTags(f), dur = await durOf(f);
-    let album = null;
-    if(t.album){ album = ALBUMS.find(a => a.name === t.album); if(!album){ album = { id: uid(), name: t.album, created: Date.now(), cover: null }; ALBUMS.push(album); await putAlbum(album); } }
-    const s = { id: uid(), title: t.title || f.name.replace(/\.[^.]+$/, ""), artist: t.artist || "", album: album ? album.id : null, lyrics: t.lyrics || "", cover: t.cover || null,
+    toast(`取りこみ中… ${n + dup + 1} / ${files.length}`);
+    const t = await readTags(f);
+    const title = t.title || f.name.replace(/\.[^.]+$/, "");
+    /* 同じ曲（同じ大きさで、同じファイル名か同じ曲名）は、もう入っているので飛ばす */
+    const same = SONGS.find(x => x.size === f.size && (x.src === f.name || x.title === title));
+    if(same){ dup++; if(into && same.album !== into.id){ same.album = into.id; same.ord = albumSongs(into).length; await putSong(same); } continue; }
+    const dur = await durOf(f);
+    let album = into;
+    if(!album && t.album){ album = ALBUMS.find(a => a.name === t.album); if(!album){ album = { id: uid(), name: t.album, created: Date.now(), cover: null }; ALBUMS.push(album); await putAlbum(album); } }
+    const s = { id: uid(), src: f.name, title, artist: t.artist || "", album: album ? album.id : null, lyrics: t.lyrics || "", cover: t.cover || null,
       file: f, type: f.type || { M4A: "audio/mp4", MP4: "video/mp4", WAV: "audio/wav" }[t.kind] || "audio/mpeg", kind: t.kind, size: f.size, dur, added: Date.now() + n, plays: 0, fav: false, ord: album ? albumSongs(album).length : null };
-    try{ await putSong(s); SONGS.unshift(s); n++; }catch(err){ alert(`「${f.name}」をしまえませんでした（端末の空きが足りないかも）`); break; }
+    try{ await addSong(s); SONGS.unshift(s); n++; }catch(err){ alert(`「${f.name}」をしまえませんでした（端末の空きが足りないかも）`); break; }
   }
-  toast(`${n}曲 取りこみました`); render(); renderNow(); storeInfo();
+  toast(`${n}曲 取りこみました${into ? `（「${into.name}」に）` : ""}${dup ? `。${dup}曲は もう入っていたので飛ばしました${into ? "（アルバムには入れました）" : ""}` : ""}`); render(); renderNow(); storeInfo();
 });
 
 /* ---------- 鳴らす（audio 1つ。ロック画面にも曲名を出す） ---------- */
@@ -366,6 +394,17 @@ if("mediaSession" in navigator){
 
 /* ---------- 画面 ---------- */
 let tab = "songs", openEdit = null, openAlbum = null;
+/* えらぶモード：selMode＝"del"（消す・アルバムへ）／"pick"（このアルバムに、ほかの曲を入れる） */
+let selMode = null; const sel = new Set();
+function selBar(inAlbum){
+  if(selMode === "pick") return `<div class="selbar"><b>入れる曲をえらんでね（${sel.size}曲）</b><div class="row" style="margin:4px 0 0"><button type="button" class="btn main" data-selpickgo${sel.size ? "" : " disabled"}>このアルバムに入れる</button><button type="button" class="btn" data-selall>ぜんぶ</button><button type="button" class="btn" data-seloff>やめる</button></div></div>`;
+  if(selMode === "del") return `<div class="selbar"><b>${sel.size}曲 えらんでいます</b><div class="row" style="margin:4px 0 0">
+    <button type="button" class="btn" data-selall>ぜんぶ</button>
+    <select data-selmove style="width:auto"${sel.size ? "" : " disabled"}><option value="">アルバムへ入れる…</option>${ALBUMS.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}<option value="__new">＋ 新しいアルバム…</option></select>
+    ${inAlbum ? `<button type="button" class="btn" data-selout${sel.size ? "" : " disabled"}>アルバムから外す</button>` : ""}
+    <button type="button" class="btn ng" data-seldel${sel.size ? "" : " disabled"}>えらんだ曲を消す</button><button type="button" class="btn" data-seloff>やめる</button></div></div>`;
+  return "";
+}
 function renderPlay(){ $("bPlay").textContent = au.paused ? "▶" : "⏸"; $("bPlay").setAttribute("aria-label", au.paused ? "再生" : "一時停止"); }
 function renderNow(){
   const s = cur();
@@ -381,6 +420,9 @@ function renderNow(){
 }
 function songRow(s, inAlbum){
   const art = coverOf(s), isCur = cur()?.id === s.id;
+  if(selMode) return `<div class="song${sel.has(s.id) ? " on" : ""}" data-sel="${s.id}"><span class="ck">${sel.has(s.id) ? "✓" : ""}</span>
+    <div class="th">${art ? `<img src="${imgUrl(art)}" alt="" loading="lazy">` : "♪"}</div>
+    <div class="tx"><b>${esc(s.title)}</b><small>${mmss(s.dur)}${s.artist ? "　" + esc(s.artist) : ""}${albumOf(s) ? `<span class="pill">${esc(albumOf(s).name)}</span>` : ""}</small></div></div>`;
   let h = `<div class="song${isCur ? " cur" : ""}" data-play="${s.id}">
     <div class="th">${art ? `<img src="${imgUrl(art)}" alt="" loading="lazy">` : "♪"}</div>
     <div class="tx"><b>${isCur && !au.paused ? "▶ " : ""}${esc(s.title)}${s.fav ? " ♥" : ""}</b><small>${mmss(s.dur)}${s.kind && s.kind !== "MP3" ? ` <span class="pill" style="border-color:#4a4a5a;color:#b9b9d0">${s.kind}</span>` : ""}${s.artist ? "　" + esc(s.artist) : ""}${!inAlbum && albumOf(s) ? `<span class="pill">${esc(albumOf(s).name)}</span>` : ""}</small></div>
@@ -399,17 +441,19 @@ function render(){
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === tab));
   const p = $("pane");
   if(tab === "songs"){
-    p.innerHTML = SONGS.length ? `<div class="row"><button type="button" class="btn" data-playall>▶ ぜんぶ聴く</button><span class="note">${SONGS.length}曲・${mmss(SONGS.reduce((a, s) => a + (s.dur || 0), 0))}</span></div><div class="list">${SONGS.map(s => songRow(s, false)).join("")}</div>`
+    p.innerHTML = SONGS.length ? `<div class="row"><button type="button" class="btn" data-playall>▶ ぜんぶ聴く</button>${selMode ? "" : '<button type="button" class="btn" data-selon>☑ えらぶ</button>'}<span class="note">${SONGS.length}曲・${mmss(SONGS.reduce((a, s) => a + (s.dur || 0), 0))}</span></div>${selBar(false)}<div class="list">${SONGS.map(s => songRow(s, false)).join("")}</div>`
       : `<p class="empty">まだ曲がありません。「＋ 曲を取りこむ」から、ファイルや iCloud Drive の MP3 を選んでね（まとめて選べます）。</p>`;
   } else if(tab === "albums"){
     const a = ALBUMS.find(x => x.id === openAlbum);
-    if(a){ const list = albumSongs(a), art = albumCover(a);
+    if(a){ const list = selMode === "pick" ? SONGS.filter(s => s.album !== a.id) : albumSongs(a), art = albumCover(a);
       p.innerHTML = `<div class="row"><button type="button" class="btn sm" data-closealb>← アルバム一覧</button></div>
         <div class="row" style="align-items:flex-start;gap:12px"><div class="cover" style="width:110px;font-size:40px">${art ? `<img src="${imgUrl(art)}" alt="">` : "💿"}</div>
-        <div style="flex:1;min-width:0"><b style="font-size:17px">${esc(a.name)}</b><p class="note" style="margin:2px 0 6px">${list.length}曲・${mmss(list.reduce((x, s) => x + (s.dur || 0), 0))}</p>
+        <div style="flex:1;min-width:0"><b style="font-size:17px">${esc(a.name)}</b><p class="note" style="margin:2px 0 6px">${albumSongs(a).length}曲・${mmss(albumSongs(a).reduce((x, s) => x + (s.dur || 0), 0))}</p>
         <div class="row" style="margin:0"><button type="button" class="btn main" data-playalb="${a.id}">▶ アルバムを聴く</button><button type="button" class="btn sm" data-renalb="${a.id}">名前を変える</button>
         <label class="btn sm file">ジャケット<input type="file" accept="image/*" data-albcover="${a.id}"></label><button type="button" class="btn sm ng" data-delalb="${a.id}">アルバムを消す</button></div></div></div>
-        <div class="list">${list.map(s => songRow(s, true)).join("") || '<p class="empty">まだ曲が入っていません。曲の「⋯」から、このアルバムに入れてね。</p>'}</div>`;
+        ${selMode ? "" : `<div class="row"><button type="button" class="btn main" data-selpick>＋ 入っている曲から入れる</button>${list.length ? '<button type="button" class="btn" data-selon>☑ えらぶ</button>' : ""}</div><p class="note" style="margin:4px 0 0">新しい曲は、このアルバムを開いたまま「＋ 曲を取りこむ」を押すと、このアルバムに入ります。</p>`}
+        ${selBar(true)}
+        <div class="list">${list.map(s => songRow(s, selMode !== "pick")).join("") || `<p class="empty">${selMode === "pick" ? "ほかの曲はありません（ぜんぶこのアルバムに入っています）。" : "まだ曲が入っていません。「＋ 入っている曲から入れる」か、このまま「＋ 曲を取りこむ」で入れてね。"}</p>`}</div>`;
     } else {
       p.innerHTML = `<div class="row"><button type="button" class="btn" data-newalb>＋ アルバムを作る</button></div>
         <div class="albums">${ALBUMS.map(a => { const art = albumCover(a), n = albumSongs(a).length; return `<button type="button" class="alb" data-openalb="${a.id}"><div class="cover">${art ? `<img src="${imgUrl(art)}" alt="" loading="lazy">` : "💿"}</div><b>${esc(a.name)}</b><small>${n}曲</small></button>`; }).join("")}</div>
@@ -421,24 +465,44 @@ function render(){
       : `<p class="empty">曲を流すと、ここに歌詞が出ます。</p>`;
   }
 }
-document.querySelector(".tabs").addEventListener("click", e => { const t = e.target.closest("[data-tab]"); if(t){ tab = t.dataset.tab; openEdit = null; render(); } });
+const selOff = () => { selMode = null; sel.clear(); };
+document.querySelector(".tabs").addEventListener("click", e => { const t = e.target.closest("[data-tab]"); if(t){ tab = t.dataset.tab; openEdit = null; selOff(); render(); } });
+async function removeSongs(ids){
+  await delSongs(ids); const gone = new Set(ids);
+  SONGS = SONGS.filter(x => !gone.has(x.id));
+  const was = gone.has(loadedId); queue = queue.filter(x => !gone.has(x));
+  if(was){ au.pause(); au.removeAttribute("src"); loadedId = null; qi = queue.length ? Math.min(qi, queue.length - 1) : -1; }
+  else qi = queue.indexOf(cur()?.id ?? "");
+  const pos = LS.get("yadokari.audio.pos"); for(const id of ids) delete pos[id]; LS.set("yadokari.audio.pos", pos);
+}
+async function moveToAlbum(ids, albumId){ const a = ALBUMS.find(x => x.id === albumId); let k = a ? albumSongs(a).length : 0; for(const id of ids){ const s = SONGS.find(x => x.id === id); if(!s || s.album === albumId) continue; s.album = albumId; s.ord = albumId ? k++ : null; await putSong(s); } }
 async function newAlbum(){ const n = (prompt("アルバムの名前") || "").trim(); if(!n) return null; const a = { id: uid(), name: n, created: Date.now(), cover: null }; ALBUMS.push(a); await putAlbum(a); return a; }
 $("pane").addEventListener("click", async e => {
   const t = e.target;
+  if(t.closest("[data-selon]")){ selMode = "del"; sel.clear(); openEdit = null; render(); return; }
+  if(t.closest("[data-selpick]")){ selMode = "pick"; sel.clear(); openEdit = null; render(); return; }
+  if(t.closest("[data-seloff]")){ selOff(); render(); return; }
+  const sr = t.closest("[data-sel]"); if(sr){ const id = sr.dataset.sel; sel.has(id) ? sel.delete(id) : sel.add(id); render(); return; }
+  if(t.closest("[data-selall]")){ const ids = tab === "albums" && openAlbum ? (selMode === "pick" ? SONGS.filter(s => s.album !== openAlbum) : albumSongs({ id: openAlbum })).map(s => s.id) : SONGS.map(s => s.id); const all = ids.every(id => sel.has(id)); ids.forEach(id => all ? sel.delete(id) : sel.add(id)); render(); return; }
+  if(t.closest("[data-selpickgo]")){ const a = ALBUMS.find(x => x.id === openAlbum); await moveToAlbum([...sel], openAlbum); toast(`${sel.size}曲を「${a.name}」に入れました`); selOff(); render(); return; }
+  if(t.closest("[data-selout]")){ const n = sel.size; await moveToAlbum([...sel], null); toast(`${n}曲をアルバムから外しました（曲は残っています）`); selOff(); render(); return; }
+  if(t.closest("[data-seldel]")){ const n = sel.size; if(!confirm(`えらんだ ${n}曲 をヤドカリから消す？\n（元のファイルや iCloud の曲は消えません）`)) return; await removeSongs([...sel]); toast(`${n}曲 消しました`); selOff(); render(); renderNow(); storeInfo(); return; }
   const more = t.closest("[data-more]"); if(more){ e.stopPropagation(); if(t.closest("[data-gotosongs]")) tab = "songs"; openEdit = openEdit === more.dataset.more ? null : more.dataset.more; render(); document.querySelector(`[data-edit="${openEdit}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
   if(t.closest(".edit")){
     const ed = t.closest(".edit"), s = SONGS.find(x => x.id === ed.dataset.edit); if(!s) return;
-    if(t.dataset.save){ for(const el of ed.querySelectorAll("[data-f]")){ if(el.dataset.f === "album"){ if(el.value === "__new"){ const a = await newAlbum(); s.album = a ? a.id : s.album; } else s.album = el.value || null; if(s.album) s.ord = albumSongs({ id: s.album }).filter(x => x.id !== s.id).length; } else s[el.dataset.f] = el.value.trim ? (el.dataset.f === "lyrics" ? el.value : el.value.trim()) : el.value; }
-      if(!s.title) s.title = "（名前なし）"; await putSong(s); openEdit = null; render(); renderNow(); toast("しまいました"); return; }
+    if(t.dataset.save){ for(const el of ed.querySelectorAll("[data-f]")){ if(el.dataset.f === "album") continue; s[el.dataset.f] = el.dataset.f === "lyrics" ? el.value : el.value.trim(); }
+      if(!s.title) s.title = "（名前なし）";
+      try{ await putSong(s); }catch(err){ alert("しまえませんでした（" + (err?.message || err) + "）"); return; }
+      openEdit = null; render(); renderNow(); toast("しまいました"); return; }
     if(t.dataset.fav){ s.fav = !s.fav; await putSong(s); render(); return; }
-    if(t.dataset.del){ if(!confirm(`「${s.title}」をヤドカリから消す？\n（元のファイルや iCloud の曲は消えません）`)) return; await idb("songs", "readwrite", st => st.delete(s.id)); SONGS = SONGS.filter(x => x.id !== s.id); const was = cur()?.id === s.id; queue = queue.filter(x => x !== s.id); if(was){ au.pause(); au.removeAttribute("src"); qi = Math.min(qi, queue.length - 1); } openEdit = null; render(); renderNow(); storeInfo(); return; }
+    if(t.dataset.del){ if(!confirm(`「${s.title}」をヤドカリから消す？\n（元のファイルや iCloud の曲は消えません）`)) return; await removeSongs([s.id]); openEdit = null; render(); renderNow(); storeInfo(); return; }
     return;
   }
   const up = t.closest("[data-up]"); if(up){ e.stopPropagation(); const s = SONGS.find(x => x.id === up.dataset.up), list = albumSongs({ id: s.album }), i = list.indexOf(s); if(i > 0){ list.splice(i, 1); list.splice(i - 1, 0, s); for(const [k, x] of list.entries()){ x.ord = k; await putSong(x); } render(); } return; }
   if(t.closest("[data-playall]")) return playList(SONGS.map(s => s.id));
   if(t.closest("[data-newalb]")){ const a = await newAlbum(); if(a){ openAlbum = a.id; render(); } return; }
-  const oa = t.closest("[data-openalb]"); if(oa){ openAlbum = oa.dataset.openalb; openEdit = null; render(); return; }
-  if(t.closest("[data-closealb]")){ openAlbum = null; openEdit = null; render(); return; }
+  const oa = t.closest("[data-openalb]"); if(oa){ openAlbum = oa.dataset.openalb; openEdit = null; selOff(); render(); return; }
+  if(t.closest("[data-closealb]")){ openAlbum = null; openEdit = null; selOff(); render(); return; }
   const pa = t.closest("[data-playalb]"); if(pa){ const a = ALBUMS.find(x => x.id === pa.dataset.playalb); playList(albumSongs(a).map(s => s.id)); return; }
   const ra = t.closest("[data-renalb]"); if(ra){ const a = ALBUMS.find(x => x.id === ra.dataset.renalb); const n = (prompt("アルバムの名前", a.name) || "").trim(); if(n){ a.name = n; await putAlbum(a); render(); renderNow(); } return; }
   const da = t.closest("[data-delalb]"); if(da){ const a = ALBUMS.find(x => x.id === da.dataset.delalb); if(!confirm(`アルバム「${a.name}」を消す？\n（中の曲は消えずに残ります）`)) return; for(const s of albumSongs(a)){ s.album = null; await putSong(s); } await idb("albums", "readwrite", st => st.delete(a.id)); ALBUMS = ALBUMS.filter(x => x.id !== a.id); openAlbum = null; render(); return; }
@@ -449,9 +513,18 @@ $("pane").addEventListener("click", async e => {
     playList(ids, s.id); return; }
 });
 $("pane").addEventListener("change", async e => {
-  const t = e.target, f = t.files?.[0]; if(!f) return;
-  if(t.dataset.cover){ const s = SONGS.find(x => x.id === t.dataset.cover); s.cover = f; await putSong(s); render(); renderNow(); }
-  if(t.dataset.albcover){ const a = ALBUMS.find(x => x.id === t.dataset.albcover); a.cover = f; await putAlbum(a); render(); renderNow(); }
+  const t = e.target;
+  /* アルバムの欄は、選んだらすぐ入れる（「しまう」を押さなくても） */
+  if(t.dataset.f === "album"){ const s = SONGS.find(x => x.id === t.closest(".edit")?.dataset.edit); if(!s) return;
+    let id = t.value || null; if(id === "__new"){ const a = await newAlbum(); if(!a){ render(); return; } id = a.id; }
+    await moveToAlbum([s.id], id); toast(id ? `「${ALBUMS.find(a => a.id === id).name}」に入れました` : "アルバムから外しました"); render(); renderNow(); return; }
+  if(t.dataset.selmove !== undefined && t.value){ let id = t.value; if(id === "__new"){ const a = await newAlbum(); if(!a){ render(); return; } id = a.id; }
+    const n = sel.size; await moveToAlbum([...sel], id); toast(`${n}曲を「${ALBUMS.find(a => a.id === id).name}」に入れました`); selOff(); render(); return; }
+  const f = t.files?.[0]; if(!f) return;
+  try{
+    if(t.dataset.cover){ const s = SONGS.find(x => x.id === t.dataset.cover); await putBlob("c:" + s.id, f); s.cover = f; render(); renderNow(); }
+    if(t.dataset.albcover){ const a = ALBUMS.find(x => x.id === t.dataset.albcover); await putBlob("a:" + a.id, f); a.cover = f; render(); renderNow(); }
+  }catch(err){ alert("絵をしまえませんでした（" + (err?.message || err) + "）"); }
 });
 async function storeInfo(){
   const mb = SONGS.reduce((a, s) => a + (s.size || 0), 0) / 1048576;
