@@ -46,6 +46,10 @@
   .mistBar button,.mistBar select,.mistTop button{font:inherit;font-size:13.5px;border:1px solid #334561;color:#eaf6ff;background:#121c30;border-radius:12px;padding:7px 12px;cursor:pointer;width:auto}
   .mistBar button.on{border-color:#a2ebff;color:#a2ebff}
   .mistBar .big{font-size:18px;padding:6px 16px}
+  #mistWrap.bare .mistTop,#mistWrap.bare .mistBar,#mistWrap.bare .mistNote{display:none}
+  #mistWrap.bare{padding:0}#mistWrap.bare #mistStage{border-radius:0}
+  .mistHint{position:absolute;z-index:3;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);font-size:12px;color:#a6ddec;background:#0a1424cc;border:1px solid #334561;border-radius:999px;padding:4px 12px;pointer-events:none;transition:opacity .8s;opacity:0}
+  #mistWrap.bare .mistHint.show{opacity:1}
   .mistNote{font-size:11.5px;color:#a6ddec;text-align:center;margin:4px 0 0}
   details.beta summary{cursor:pointer;list-style:none}details.beta summary::-webkit-details-marker{display:none}
   details.beta[open] summary{margin-bottom:4px}
@@ -162,7 +166,8 @@
   </div>
   <audio id="au" preload="metadata" playsinline></audio>
   <div id="mistWrap" hidden>
-    <div class="mistTop"><b id="mistTitle">光の霧</b><button type="button" id="mistClose">✕ 閉じる</button></div>
+    <div class="mistTop"><b id="mistTitle">光の霧</b><span><button type="button" id="mistBare">👁 ボタンをかくす</button> <button type="button" id="mistClose">✕ 閉じる</button></span></div>
+    <div class="mistHint" id="mistHint">どこかを1回さわると、ボタンが戻ります</div>
     <div id="mistStage"></div>
     <div class="mistBar">
       <button type="button" id="mPrev2" aria-label="前の曲">⏮</button><button type="button" class="big" id="mPlay2" aria-label="再生">▶</button><button type="button" id="mNext2" aria-label="次の曲">⏭</button>
@@ -484,7 +489,10 @@ function mistOpen(){
   mistLyrics(); renderPlay();
 }
 function mistClose(){ $("mistWrap").hidden = true; document.body.style.overflow = ""; }
-$("mistOpen").onclick = mistOpen; $("mistClose").onclick = mistClose;
+$("mistOpen").onclick = mistOpen; $("mistClose").onclick = () => { $("mistWrap").classList.remove("bare"); mistClose(); };
+/* ボタンをかくす：霧と歌詞だけにする。どこか1回さわると戻る */
+$("mistBare").onclick = e => { e.stopPropagation(); $("mistWrap").classList.add("bare"); const h = $("mistHint"); h.classList.add("show"); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove("show"), 2500); };
+$("mistWrap").addEventListener("click", () => { if($("mistWrap").classList.contains("bare")) $("mistWrap").classList.remove("bare"); });
 $("mPlay2").onclick = () => $("bPlay").click(); $("mNext2").onclick = () => step(1, false); $("mPrev2").onclick = () => step(-1, false);
 $("mistPal").onchange = e => { const k = +e.target.value; mist?.preset(k); try{ localStorage.setItem("yadokari.audio.mist", String(k)); }catch(_){} };
 let lyrOn = true;
