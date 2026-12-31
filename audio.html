@@ -36,6 +36,17 @@
   #nowCard.folded .full{display:none}
   #nowCard.folded .mini{display:flex}
   #nowCard.folded .foldBtn{margin:0 0 0 2px;float:none;width:auto;height:auto;border-radius:999px;font-size:12px;padding:6px 10px;white-space:nowrap}
+  /* 光の霧（みらい作・mirai-mist.js）：画面いっぱいの見る場所 */
+  .mistBtn{display:block;width:100%;margin-top:10px;font:inherit;font-weight:700;font-size:14px;border:1px solid #3a5a8a;color:#cfe8ff;background:linear-gradient(90deg,#10213d,#2a1846);border-radius:14px;padding:8px;cursor:pointer;letter-spacing:.08em}
+  #mistWrap{position:fixed;inset:0;z-index:50;background:#030510;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+  #mistStage{flex:1;min-height:200px;border-radius:16px;overflow:hidden}
+  .mistTop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .mistTop b{font-size:14px;letter-spacing:.12em;color:#cfe8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mistBar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin-top:8px}
+  .mistBar button,.mistBar select,.mistTop button{font:inherit;font-size:13.5px;border:1px solid #334561;color:#eaf6ff;background:#121c30;border-radius:12px;padding:7px 12px;cursor:pointer;width:auto}
+  .mistBar button.on{border-color:#a2ebff;color:#a2ebff}
+  .mistBar .big{font-size:18px;padding:6px 16px}
+  .mistNote{font-size:11.5px;color:#a6ddec;text-align:center;margin:4px 0 0}
   details.beta summary{cursor:pointer;list-style:none}details.beta summary::-webkit-details-marker{display:none}
   details.beta[open] summary{margin-bottom:4px}
   .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
@@ -130,6 +141,7 @@
       </div>
       <p class="note" id="modeNote" style="text-align:center;margin:6px 0 0"></p>
       <p class="note" id="abNote" style="text-align:center;margin:2px 0 0;color:var(--amber)"></p>
+      <button type="button" class="mistBtn" id="mistOpen">🌫 光の霧で見る</button>
       </div>
     </div>
 
@@ -141,7 +153,7 @@
           <button type="button" class="tab" data-tab="albums" aria-selected="false">アルバム</button>
           <button type="button" class="tab" data-tab="lyrics" aria-selected="false">歌詞</button>
         </div>
-        <label class="btn main file">＋ 曲を取りこむ<input type="file" id="fileIn" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.mp4" multiple></label>
+        <label class="btn main file">＋ 曲を取りこむ<input type="file" id="fileIn" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.mp4,.lrc,text/plain" multiple></label>
       </div>
       <p class="toast" id="toast" style="margin:6px 0 0"></p>
       <div id="pane"></div>
@@ -149,8 +161,22 @@
     </div>
   </div>
   <audio id="au" preload="metadata" playsinline></audio>
+  <div id="mistWrap" hidden>
+    <div class="mistTop"><b id="mistTitle">光の霧</b><button type="button" id="mistClose">✕ 閉じる</button></div>
+    <div id="mistStage"></div>
+    <div class="mistBar">
+      <button type="button" id="mPrev2" aria-label="前の曲">⏮</button><button type="button" class="big" id="mPlay2" aria-label="再生">▶</button><button type="button" id="mNext2" aria-label="次の曲">⏭</button>
+      <select id="mistPal" aria-label="色"><option value="0">青紫</option><option value="1">琥珀</option><option value="2">白銀</option></select>
+      <button type="button" id="mistLyr" class="on">歌詞</button>
+      <span id="mistManual" hidden><button type="button" id="mistBack">前の行</button> <button type="button" id="mistNext">次の行</button></span>
+      <span id="mistTiming" hidden><button type="button" id="mistEarly">歌詞を早める</button> <button type="button" id="mistLate">遅らせる</button></span>
+      <button type="button" id="mistBass">低音で弾ける：切</button>
+    </div>
+    <p class="mistNote" id="mistNote"></p>
+  </div>
 </div>
 
+<script src="./mirai-mist.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -302,7 +328,12 @@ const albumCover = a => a.cover || albumSongs(a).find(s => s.cover)?.cover || nu
 const coverOf = s => s.cover || (albumOf(s) && albumOf(s).cover) || null;
 
 $("fileIn").addEventListener("change", async e => {
-  const files = [...e.target.files]; e.target.value = ""; if(!files.length) return;
+  let files = [...e.target.files]; e.target.value = ""; if(!files.length) return;
+  /* 歌詞ファイル（.lrc）は、同じ名前の曲につける（曲と一緒に選んでも、あとから選んでもいい） */
+  const lrcs = files.filter(f => /\.lrc$/i.test(f.name)); files = files.filter(f => !/\.lrc$/i.test(f.name));
+  const base = n => String(n || "").replace(/\.[^.]+$/, "").trim().toLowerCase();
+  const attachLrc = async () => { let k = 0; for(const l of lrcs){ const b = base(l.name), s = SONGS.find(x => base(x.src) === b) || SONGS.find(x => base(x.title) === b); if(!s) continue; s.lyrics = await l.text(); await putSong(s); k++; if(loadedId === s.id) mistLyrics(); } return k; };
+  if(!files.length){ const k = await attachLrc(); toast(k ? `歌詞を ${k}曲 につけました` : "同じ名前の曲が見つかりませんでした（曲の「⋯」から、曲ごとに読みこめます）"); render(); return; }
   try{ navigator.storage?.persist?.(); }catch(_){}
   const big = files.filter(f => f.size > 60 * 1048576);
   if(big.length && !confirm(`大きいファイルがあります（${big.map(f => `${f.name}：${Math.round(f.size / 1048576)}MB`).join("、")}）。\nWAV や動画は MP3 の何倍も場所を使います。このまま取りこむ？`)) return;
@@ -323,7 +354,8 @@ $("fileIn").addEventListener("change", async e => {
       file: f, type: f.type || { M4A: "audio/mp4", MP4: "video/mp4", WAV: "audio/wav" }[t.kind] || "audio/mpeg", kind: t.kind, size: f.size, dur, added: Date.now() + n, plays: 0, fav: false, ord: album ? albumSongs(album).length : null };
     try{ await addSong(s); SONGS.unshift(s); n++; }catch(err){ alert(`「${f.name}」をしまえませんでした（端末の空きが足りないかも）`); break; }
   }
-  toast(`${n}曲 取りこみました${into ? `（「${into.name}」に）` : ""}${dup ? `。${dup}曲は もう入っていたので飛ばしました${into ? "（アルバムには入れました）" : ""}` : ""}`); render(); renderNow(); storeInfo();
+  const lk = lrcs.length ? await attachLrc() : 0;
+  toast(`${n}曲 取りこみました${lk ? `・歌詞${lk}曲` : ""}${into ? `（「${into.name}」に）` : ""}${dup ? `。${dup}曲は もう入っていたので飛ばしました${into ? "（アルバムには入れました）" : ""}` : ""}`); render(); renderNow(); storeInfo();
 });
 
 /* ---------- 鳴らす（audio 1つ。ロック画面にも曲名を出す） ---------- */
@@ -359,6 +391,7 @@ function playList(ids, startId){
 }
 function load(autoplay, startAt){
   const s = cur(); if(!s) return;
+  setTimeout(mistLyrics, 0);
   savePos(true); abReset();
   if(curUrl) URL.revokeObjectURL(curUrl);
   curUrl = URL.createObjectURL(s.file); au.src = curUrl; loadedId = s.id;
@@ -424,7 +457,53 @@ function selBar(inAlbum){
     <button type="button" class="btn ng" data-seldel${sel.size ? "" : " disabled"}>えらんだ曲を消す</button><button type="button" class="btn" data-seloff>やめる</button></div></div>`;
   return "";
 }
-function renderPlay(){ $("mPlay").textContent = $("bPlay").textContent = au.paused ? "▶" : "⏸"; $("bPlay").setAttribute("aria-label", au.paused ? "再生" : "一時停止"); }
+function renderPlay(){ $("mPlay2").textContent = $("mPlay").textContent = $("bPlay").textContent = au.paused ? "▶" : "⏸"; $("bPlay").setAttribute("aria-label", au.paused ? "再生" : "一時停止"); }
+/* ---------- 光の霧（みらい作 mirai-mist.js を組みこみ） ----------
+   ふだんは霧がひとりでゆらぐだけ（音の通り道はさわらない＝画面を消しても鳴る）。
+   「低音で弾ける」を入れたときだけ、音を解析の道にも分ける。これは iPhone で画面を消すと止まることがあるので、毎回えらんで入れる */
+let mist = null, actx = null, bassOn = false;
+const lyricsPlain = t => String(t || "").split(/\r?\n/).filter(l => !/^\s*\[(ti|ar|al|by|offset|length|re|ve):/i.test(l)).map(l => l.replace(/\[\d+:\d{1,2}(?:\.\d+)?\]/g, "").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+let lyrShift = 0;
+function mistLyrics(){
+  if(!mist) return;
+  const s = SONGS.find(x => x.id === loadedId);
+  mist.setLyrics(""); lyrShift = 0;
+  const mode = mist.setLyrics(s ? s.lyrics || "" : "");
+  $("mistManual").hidden = mode !== "manual"; $("mistTiming").hidden = mode !== "timed";
+  $("mistTitle").textContent = s ? `🌫 ${s.title}` : "光の霧";
+  $("mistNote").textContent = (mode === "timed" ? "時刻つきの歌詞：曲に合わせて出ます。" : mode === "manual" ? "時刻のない歌詞：「次の行」で送ります。" : "この曲には歌詞がありません（曲の「⋯」から入れられます）。") + (bassOn ? "　低音で弾ける：入（画面を消すと止まることがあります）" : "　霧をさわると弾けます。");
+}
+function mistOpen(){
+  $("mistWrap").hidden = false; document.body.style.overflow = "hidden";
+  if(!mist){
+    try{ mist = MiraiMist.mount($("mistStage"), { audio: au, particles: /iPhone|Android/.test(navigator.userAgent) ? 4600 : 9200 }); }
+    catch(err){ $("mistNote").textContent = "光の霧を開けませんでした（" + (err?.message || err) + "）"; return; }
+    let k = 0; try{ k = +(localStorage.getItem("yadokari.audio.mist") || 0); }catch(_){}
+    $("mistPal").value = String(k); mist.preset(k);
+  }
+  mistLyrics(); renderPlay();
+}
+function mistClose(){ $("mistWrap").hidden = true; document.body.style.overflow = ""; }
+$("mistOpen").onclick = mistOpen; $("mistClose").onclick = mistClose;
+$("mPlay2").onclick = () => $("bPlay").click(); $("mNext2").onclick = () => step(1, false); $("mPrev2").onclick = () => step(-1, false);
+$("mistPal").onchange = e => { const k = +e.target.value; mist?.preset(k); try{ localStorage.setItem("yadokari.audio.mist", String(k)); }catch(_){} };
+let lyrOn = true;
+$("mistLyr").onclick = () => { lyrOn = !lyrOn; mist?.showLyrics(lyrOn); $("mistLyr").classList.toggle("on", lyrOn); };
+$("mistNext").onclick = () => mist?.step(1); $("mistBack").onclick = () => mist?.step(-1);
+$("mistEarly").onclick = () => { lyrShift = +(lyrShift + 0.2).toFixed(1); mist?.shift(lyrShift); toast(`歌詞を ${lyrShift} 秒 早めています`); };
+$("mistLate").onclick = () => { lyrShift = +(lyrShift - 0.2).toFixed(1); mist?.shift(lyrShift); toast(lyrShift < 0 ? `歌詞を ${-lyrShift} 秒 遅らせています` : `歌詞を ${lyrShift} 秒 早めています`); };
+$("mistBass").onclick = () => {
+  if(!mist) return;
+  if(bassOn){ bassOn = false; mist.setAnalyser(null); $("mistBass").textContent = "低音で弾ける：切"; $("mistBass").classList.remove("on"); mistLyrics(); toast("低音の反応を止めました（音の道を元に戻すには、ページを開き直してね）"); return; }
+  if(!actx && !confirm("低音に合わせて霧が弾けるようにする？\n\niPhone・iPad では、これを入れたあとに画面を消すと、音が止まることがあります。止まったら、ページを開き直すと元に戻ります。")) return;
+  try{
+    if(!actx){ actx = new (window.AudioContext || window.webkitAudioContext)(); const src = actx.createMediaElementSource(au); src.connect(actx.destination); const an = actx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; src.connect(an); actx._an = an; }
+    actx.resume().catch(() => {}); mist.setAnalyser(actx._an); bassOn = true;
+    $("mistBass").textContent = "低音で弾ける：入"; $("mistBass").classList.add("on"); mistLyrics();
+  }catch(err){ toast("低音の解析を始められませんでした"); }
+};
+au.addEventListener("play", () => { if(actx) actx.resume().catch(() => {}); });
+
 /* たたむ・ひらく（覚えておく） */
 let folded = false; try{ folded = localStorage.getItem("yadokari.audio.fold") === "1"; }catch(_){}
 const applyFold = () => $("nowCard").classList.toggle("folded", folded);
@@ -463,7 +542,8 @@ function songRow(s, inAlbum){
     <label>アルバム</label><select data-f="album"><option value="">（入れない）</option>${ALBUMS.map(a => `<option value="${a.id}"${s.album === a.id ? " selected" : ""}>${esc(a.name)}</option>`).join("")}<option value="__new">＋ 新しいアルバムを作る…</option></select>
     <label>歌詞</label><textarea data-f="lyrics" placeholder="歌詞をはりつけてね">${esc(s.lyrics)}</textarea>
     <div class="row"><button type="button" class="btn main" data-save="${s.id}">しまう</button><button type="button" class="btn" data-fav="${s.id}">${s.fav ? "♥ お気に入りをはずす" : "♡ お気に入り"}</button>
-      <label class="btn file">ジャケットを変える<input type="file" accept="image/*" data-cover="${s.id}"></label><button type="button" class="btn ng" data-del="${s.id}">この曲を消す</button></div></div>`;
+      <label class="btn file">ジャケットを変える<input type="file" accept="image/*" data-cover="${s.id}"></label><label class="btn file">歌詞ファイル（.lrc）<input type="file" accept=".lrc,.txt,text/plain" data-lrc="${s.id}"></label><button type="button" class="btn ng" data-del="${s.id}">この曲を消す</button></div>
+    <p class="note" style="margin:6px 0 0">[00:12.50] のような時刻つきの歌詞なら、光の霧で曲に合わせて出ます。時刻がなければ「次の行」で送ります。</p></div>`;
   return h;
 }
 function render(){
@@ -490,7 +570,7 @@ function render(){
     }
   } else {
     const s = cur();
-    p.innerHTML = s ? `<p style="margin:8px 0 0"><b>${esc(s.title)}</b></p>${s.lyrics ? `<div class="lyr">${esc(s.lyrics)}</div>` : `<p class="empty">この曲には歌詞がありません。曲の「⋯」から、はりつけてしまえます。</p>`}<div class="row"><button type="button" class="btn sm" data-more="${s.id}" data-gotosongs>歌詞を直す</button></div>`
+    p.innerHTML = s ? `<p style="margin:8px 0 0"><b>${esc(s.title)}</b></p>${s.lyrics ? `<div class="lyr">${esc(lyricsPlain(s.lyrics))}</div>` : `<p class="empty">この曲には歌詞がありません。曲の「⋯」から、はりつけてしまえます。</p>`}<div class="row"><button type="button" class="btn sm" data-more="${s.id}" data-gotosongs>歌詞を直す</button></div>`
       : `<p class="empty">曲を流すと、ここに歌詞が出ます。</p>`;
   }
 }
@@ -522,7 +602,7 @@ $("pane").addEventListener("click", async e => {
     if(t.dataset.save){ for(const el of ed.querySelectorAll("[data-f]")){ if(el.dataset.f === "album") continue; s[el.dataset.f] = el.dataset.f === "lyrics" ? el.value : el.value.trim(); }
       if(!s.title) s.title = "（名前なし）";
       try{ await putSong(s); }catch(err){ alert("しまえませんでした（" + (err?.message || err) + "）"); return; }
-      openEdit = null; render(); renderNow(); toast("しまいました"); return; }
+      openEdit = null; render(); renderNow(); if(loadedId === s.id) mistLyrics(); toast("しまいました"); return; }
     if(t.dataset.fav){ s.fav = !s.fav; await putSong(s); render(); return; }
     if(t.dataset.del){ if(!confirm(`「${s.title}」をヤドカリから消す？\n（元のファイルや iCloud の曲は消えません）`)) return; await removeSongs([s.id]); openEdit = null; render(); renderNow(); storeInfo(); return; }
     return;
@@ -550,6 +630,7 @@ $("pane").addEventListener("change", async e => {
   if(t.dataset.selmove !== undefined && t.value){ let id = t.value; if(id === "__new"){ const a = await newAlbum(); if(!a){ render(); return; } id = a.id; }
     const n = sel.size; await moveToAlbum([...sel], id); toast(`${n}曲を「${ALBUMS.find(a => a.id === id).name}」に入れました`); selOff(); render(); return; }
   const f = t.files?.[0]; if(!f) return;
+  if(t.dataset.lrc){ const s = SONGS.find(x => x.id === t.dataset.lrc); try{ s.lyrics = await f.text(); await putSong(s); toast("歌詞を読みこみました"); if(loadedId === s.id) mistLyrics(); render(); }catch(err){ alert("歌詞を読めませんでした"); } return; }
   try{
     if(t.dataset.cover){ const s = SONGS.find(x => x.id === t.dataset.cover); await putBlob("c:" + s.id, f); s.cover = f; render(); renderNow(); }
     if(t.dataset.albcover){ const a = ALBUMS.find(x => x.id === t.dataset.albcover); await putBlob("a:" + a.id, f); a.cover = f; render(); renderNow(); }
