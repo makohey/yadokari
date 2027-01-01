@@ -365,7 +365,10 @@ $("fileIn").addEventListener("change", async e => {
 });
 
 /* ---------- 鳴らす（audio 1つ。ロック画面にも曲名を出す） ---------- */
-const au = $("au");
+let au = $("au");
+/* audio のずっと使う聞き耳は、ここに控えておく（低音の解析をやめる時に、新しい audio へ付け替えるため） */
+const AU_L = [];
+const onAu = (k, f) => { AU_L.push([k, f]); au.addEventListener(k, f); };
 let queue = [], qi = -1, shuffle = false, repeat = "all", curUrl = "";
 try{ const p = JSON.parse(localStorage.getItem("yadokari.audio.mode") || "{}"); shuffle = !!p.shuffle; repeat = p.repeat || "all"; }catch(_){}
 let rate = 1, mark = false;
@@ -422,8 +425,8 @@ function step(d, auto){
   if(n < 0) n = queue.length - 1;
   qi = n; load(true);
 }
-au.addEventListener("ended", () => { if(A != null && B == null){ au.currentTime = A; au.play().catch(() => {}); return; } const pos = LS.get("yadokari.audio.pos"); delete pos[loadedId]; LS.set("yadokari.audio.pos", pos); lastSave = Date.now(); step(1, true); });
-au.addEventListener("pause", () => savePos(true));
+onAu("ended", () => { if(A != null && B == null){ au.currentTime = A; au.play().catch(() => {}); return; } const pos = LS.get("yadokari.audio.pos"); delete pos[loadedId]; LS.set("yadokari.audio.pos", pos); lastSave = Date.now(); step(1, true); });
+onAu("pause", () => savePos(true));
 document.addEventListener("visibilitychange", () => { if(document.hidden) savePos(true); });
 window.addEventListener("pagehide", () => savePos(true));
 const jump = d => { if(!cur()) return; au.currentTime = Math.max(0, Math.min((au.duration || 0) - 0.5, au.currentTime + d)); };
@@ -433,9 +436,9 @@ const RATES = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
 $("bRate").onclick = () => { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; au.defaultPlaybackRate = au.playbackRate = rate; saveMode(); renderNow(); };
 $("bAB").onclick = () => { if(!cur()) return; if(A == null){ A = au.currentTime; } else if(B == null){ if(au.currentTime <= A + 0.5){ toast("B は A より後ろで押してね"); return; } B = au.currentTime; au.currentTime = A; } else { A = B = null; } renderAB(); };
 $("bMark").onclick = () => { mark = !mark; saveMode(); renderNow(); toast(mark ? "🔖 しおり：曲ごとに、前に止めたところから始めます" : "しおりをやめました（いつも頭から）"); };
-au.addEventListener("play", renderPlay); au.addEventListener("pause", renderPlay);
-au.addEventListener("loadedmetadata", () => { const s = cur(); if(s && isFinite(au.duration) && Math.abs((s.dur || 0) - au.duration) > 1){ s.dur = au.duration; putSong(s).catch(() => {}); } $("tDur").textContent = mmss(au.duration); });
-au.addEventListener("timeupdate", () => { if(A != null && B != null && au.currentTime >= B) au.currentTime = A; savePos(false); if(seeking) return; $("tCur").textContent = mmss(au.currentTime); $("seek").value = au.duration ? Math.round(au.currentTime / au.duration * 1000) : 0; });
+onAu("play", renderPlay); onAu("pause", renderPlay);
+onAu("loadedmetadata", () => { const s = cur(); if(s && isFinite(au.duration) && Math.abs((s.dur || 0) - au.duration) > 1){ s.dur = au.duration; putSong(s).catch(() => {}); } $("tDur").textContent = mmss(au.duration); });
+onAu("timeupdate", () => { if(A != null && B != null && au.currentTime >= B) au.currentTime = A; savePos(false); if(seeking) return; $("tCur").textContent = mmss(au.currentTime); $("seek").value = au.duration ? Math.round(au.currentTime / au.duration * 1000) : 0; });
 let seeking = false;
 $("seek").addEventListener("input", () => { seeking = true; $("tCur").textContent = mmss($("seek").value / 1000 * (au.duration || 0)); });
 $("seek").addEventListener("change", () => { if(au.duration) au.currentTime = $("seek").value / 1000 * au.duration; seeking = false; });
@@ -477,20 +480,41 @@ function mistLyrics(){
   const mode = mist.setLyrics(s ? s.lyrics || "" : "");
   $("mistManual").hidden = mode !== "manual"; $("mistTiming").hidden = mode !== "timed";
   $("mistTitle").textContent = s ? `🌫 ${s.title}` : "光の霧";
-  $("mistNote").textContent = (mode === "timed" ? "時刻つきの歌詞：曲に合わせて出ます。" : mode === "manual" ? "時刻のない歌詞：「次の行」で送ります。" : "この曲には歌詞がありません（曲の「⋯」から入れられます）。") + (bassOn ? "　低音で弾ける：入（画面を消して音が止まるときは、切ってページを開き直してね）" : "　霧をさわると弾けます。");
+  $("mistNote").textContent = (mode === "timed" ? "時刻つきの歌詞：曲に合わせて出ます。" : mode === "manual" ? "時刻のない歌詞：「次の行」で送ります。" : "この曲には歌詞がありません（曲の「⋯」から入れられます）。") + (bassOn ? "　低音で弾ける：入（この画面のあいだだけ。閉じると、画面を消しても鳴る状態に戻ります）" : "　霧をさわると弾けます。");
+}
+function mountMist(){
+  if(mist) return true;
+  try{ mist = MiraiMist.mount($("mistStage"), { audio: au, particles: /iPhone|Android/.test(navigator.userAgent) ? 4600 : 9200 }); }
+  catch(err){ $("mistNote").textContent = "光の霧を開けませんでした（" + (err?.message || err) + "）"; return false; }
+  let k = 0; try{ k = +(localStorage.getItem("yadokari.audio.mist") || 0); }catch(_){}
+  $("mistPal").value = String(k); mist.preset(k); mist.showLyrics(lyrOn);
+  return true;
 }
 function mistOpen(){
   $("mistWrap").hidden = false; document.body.style.overflow = "hidden";
-  if(!mist){
-    try{ mist = MiraiMist.mount($("mistStage"), { audio: au, particles: /iPhone|Android/.test(navigator.userAgent) ? 4600 : 9200 }); }
-    catch(err){ $("mistNote").textContent = "光の霧を開けませんでした（" + (err?.message || err) + "）"; return; }
-    let k = 0; try{ k = +(localStorage.getItem("yadokari.audio.mist") || 0); }catch(_){}
-    $("mistPal").value = String(k); mist.preset(k);
-  }
+  if(!mountMist()) return;
   if(bassWant && !bassOn) bassStart(); else mistLyrics();
   renderPlay();
 }
-function mistClose(){ $("mistWrap").hidden = true; document.body.style.overflow = ""; }
+/* 低音の解析をやめて、音の道を元に戻す：解析につないだ audio を、まっさらな audio に取りかえる。
+   これで画面を消しても鳴る状態に戻る（ページを開き直さなくていい） */
+function unroute(){
+  if(!actx) return;
+  const old = au, t = old.currentTime, playing = !old.paused, src = old.getAttribute("src"), rate = old.playbackRate;
+  const fresh = document.createElement("audio"); fresh.preload = "metadata"; fresh.setAttribute("playsinline", "");
+  for(const [k, f] of AU_L){ old.removeEventListener(k, f); fresh.addEventListener(k, f); }
+  old.pause(); old.replaceWith(fresh); fresh.id = "au"; au = fresh;
+  old.removeAttribute("src"); try{ old.load(); }catch(_){}
+  try{ actx.close(); }catch(_){} actx = null; bassOn = false;
+  if(mist){ mist.destroy(); mist = null; }
+  if(src){ fresh.src = src; fresh.defaultPlaybackRate = fresh.playbackRate = rate; try{ fresh.preservesPitch = true; }catch(_){}
+    fresh.addEventListener("loadedmetadata", () => { try{ fresh.currentTime = t; }catch(_){} }, { once: true });
+    if(playing) fresh.play().catch(() => {}); }
+  $("mistBass").textContent = "低音で弾ける：切"; $("mistBass").classList.remove("on");
+  if(!$("mistWrap").hidden){ mountMist(); mistLyrics(); }
+}
+/* 閉じたら、低音の解析はやめて元の音の道に戻す（画面を消しても鳴るように） */
+function mistClose(){ $("mistWrap").hidden = true; document.body.style.overflow = ""; unroute(); }
 $("mistOpen").onclick = mistOpen; $("mistClose").onclick = () => { setBare(false); mistClose(); };
 /* ボタンをかくす：霧と歌詞だけにする。どこか1回さわると戻る */
 /* ボタンをかくす：霧と歌詞だけにする。どこか1回さわると戻る（iPhone でも確実に消えるよう、部品ごとに直接かくす） */
@@ -525,14 +549,20 @@ function bassStart(){
     $("mistBass").textContent = "低音で弾ける：入"; $("mistBass").classList.add("on"); mistLyrics();
   }catch(err){ toast("低音の解析を始められませんでした"); }
 }
-function bassStop(){ bassOn = false; mist?.setAnalyser(null); $("mistBass").textContent = "低音で弾ける：切"; $("mistBass").classList.remove("on"); mistLyrics(); }
+function bassStop(){ mist?.setAnalyser(null); if(actx) unroute(); else { bassOn = false; $("mistBass").textContent = "低音で弾ける：切"; $("mistBass").classList.remove("on"); } mistLyrics(); }
 $("mistBass").onclick = () => {
   if(!mist) return;
   bassWant = !bassOn; try{ localStorage.setItem("yadokari.audio.bass", bassWant ? "1" : "0"); }catch(_){}
-  if(bassOn){ bassStop(); toast(actx ? "低音の反応を切りました（画面を消して止まる心配をなくすには、ページを開き直してね）" : "低音の反応を切りました"); }
+  if(bassOn){ bassStop(); toast("低音の反応を切りました"); }
   else bassStart();
 };
-au.addEventListener("play", () => { if(actx) actx.resume().catch(() => {}); });
+onAu("play", () => { if(actx) actx.resume().catch(() => {}); });
+
+/* 光の霧を開いたまま裏に回ったら、元の音の道に戻して鳴らしつづける */
+document.addEventListener("visibilitychange", () => {
+  if(document.hidden && actx){ unroute(); }
+  else if(!document.hidden && !$("mistWrap").hidden && bassWant && !bassOn && mist){ $("mistNote").textContent = "低音の反応は、裏に回ったときにいったん止めました。「低音で弾ける」を押すと、また入ります。"; }
+});
 
 /* たたむ・ひらく（覚えておく） */
 let folded = false; try{ folded = localStorage.getItem("yadokari.audio.fold") === "1"; }catch(_){}
@@ -541,7 +571,7 @@ document.querySelectorAll("[data-fold]").forEach(b => b.onclick = () => { folded
 $("mPlay").onclick = () => $("bPlay").click(); $("mNext").onclick = () => step(1, false);
 try{ if(localStorage.getItem("yadokari.audio.beta") === "0") $("betaBox").open = false; }catch(_){}
 $("betaBox").addEventListener("toggle", () => { try{ localStorage.setItem("yadokari.audio.beta", $("betaBox").open ? "1" : "0"); }catch(_){} });
-au.addEventListener("timeupdate", () => { $("miniTime").textContent = `${mmss(au.currentTime)} / ${mmss(au.duration)}`; });
+onAu("timeupdate", () => { $("miniTime").textContent = `${mmss(au.currentTime)} / ${mmss(au.duration)}`; });
 applyFold();
 function renderNow(){
   const s = cur();
